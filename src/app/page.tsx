@@ -1,1708 +1,1565 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback, useTransition } from "react";
-import Image from "next/image";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   Camera,
-  RotateCcw,
-  Check,
-  X,
-  FlipHorizontal,
-  Zap,
-  ZapOff,
+  ClipboardList,
+  Settings,
+  Smartphone,
+  QrCode,
+  RefreshCw,
   Image as ImageIcon,
-  AlertCircle,
+  Tag,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  FastForward,
+  Pencil,
   Plus,
   Minus,
-  Sparkles,
   Loader2,
-  ScanLine,
-  Barcode,
-  Layers,
+  User,
   CheckCircle2,
-  XCircle,
-  Clock,
-  ArrowLeft,
+  AlertCircle,
+  X,
 } from "lucide-react";
-import { processImage } from "@/actions/process-image";
-import { saveToSheets } from "@/actions/save-to-sheets";
 
-type AppState = "camera" | "form";
+import {
+  DEFAULT_CATEGORIES,
+  DEFAULT_SETTINGS,
+  DEFAULT_USERS,
+  EMPTY_DRAFT,
+  type AuditLogItem,
+  type CategoryItem,
+  type ProductRecord,
+  type SystemSettings,
+  type UserItem,
+  type UserRole,
+  type WizardDraft,
+} from "@/types/inventory";
+import {
+  compressImage,
+  exportToExcel,
+  formatDateTime,
+  formatPrice,
+  formatTime,
+  generateEAN13,
+  getTodayPrefix,
+  parsePrice,
+} from "@/lib/barcode-utils";
+import { processImage, readBarcodeFromImage } from "@/actions/process-image";
+import {
+  checkSheetsConfig,
+  saveRecordToSheets,
+  syncAllToSheets,
+  type SheetsConfigStatus,
+} from "@/actions/save-to-sheets";
+import { LiveCameraBox, type LiveCameraHandle } from "@/components/LiveCameraBox";
+import { RecordsTab } from "@/components/RecordsTab";
+import { SystemTab } from "@/components/SystemTab";
+import { QrCodeModal } from "@/components/QrCodeModal";
+import { LabelPrintModal } from "@/components/LabelPrintModal";
 
-interface FormData {
-  brand: string;
-  productName: string;
-  barcode: string;
-  stockQuantity: string;
-}
+type ActiveTab = "giris" | "kayitlar" | "sistem";
+type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
 
-interface BatchItem {
-  id: string;
-  fileName: string;
-  thumbnail: string;
-  marka: string;
-  urunAdi: string;
-  barkod: string;
-  stok: string;
-  status: "success" | "error";
-  errorMessage?: string;
-  saved: boolean;
-}
+const STEP_META: Array<{ num: WizardStep; label: string }> = [
+  { num: 1, label: "Barkod" },
+  { num: 2, label: "Marka/Ad" },
+  { num: 3, label: "Stok" },
+  { num: 4, label: "Kategori" },
+  { num: 5, label: "Fiyat" },
+  { num: 6, label: "Kontrol" },
+];
 
-// Kamera görüntüsünü veya video akışını yakaladığında şu sıkıştırma fonksiyonunu çalıştır:
-const compressImage = (imageSrc: string): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    const img = new window.Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      let width = img.width;
-      let height = img.height;
-      
-      // Maksimum boyutları 640x480 piksele sabitle
-      const MAX_WIDTH = 640;
-      const MAX_HEIGHT = 480;
-      
-      if (width > height) {
-        if (width > MAX_WIDTH) {
-          height *= MAX_WIDTH / width;
-          width = MAX_WIDTH;
-        }
-      } else {
-        if (height > MAX_HEIGHT) {
-          width *= MAX_HEIGHT / height;
-          height = MAX_HEIGHT;
-        }
-      }
-      
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      ctx?.drawImage(img, 0, 0, width, height);
-      
-      // Kaliteyi %50'ye düşürerek ham veriyi 100 KB altına indir
-      const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.5);
-      resolve(compressedDataUrl);
-    };
-    img.onerror = () => {
-      reject(new Error('Görsel sıkıştırma sırasında yüklenemedi veya dosya bozuk.'));
-    };
-    img.src = imageSrc;
-  });
+const LS_KEYS = {
+  records: "stoknet_records_v2",
+  categories: "stoknet_categories_v2",
+  users: "stoknet_users_v2",
+  settings: "stoknet_settings_v2",
+  logs: "stoknet_logs_v2",
+  activeUserId: "stoknet_active_user_v2",
 };
 
-// Her işlem için benzersiz Request ID üretir
-const generateRequestId = (): string =>
-  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-    ? crypto.randomUUID()
-    : `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-
-// Server Action çağrısını 15s zaman aşımı ile sınırlar (Fail-Fast, tekil çağrı)
-const processImageWithTimeout = async (
-  base64Image: string,
-  requestId: string,
-  timeoutMs = 15000
-) => {
-  let timerId: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timerId = setTimeout(() => {
-      const timeoutErr = new Error("ZAMAN_ASIMI");
-      timeoutErr.name = "TimeoutError";
-      reject(timeoutErr);
-    }, timeoutMs);
-  });
-
+function readStorage<T>(key: string, fallback: T): T {
+  if (typeof window === "undefined") return fallback;
   try {
-    return await Promise.race([
-      processImage(base64Image, requestId),
-      timeoutPromise,
-    ]);
-  } finally {
-    if (timerId) clearTimeout(timerId);
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
   }
-};
+}
 
-export default function InventoryPage() {
+export default function StokNetApp() {
   const [mounted, setMounted] = useState(false);
-  const [currentState, setCurrentState] = useState<AppState>("camera");
-  const [capturedImage, setCapturedImage] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>("giris");
+  const [step, setStep] = useState<WizardStep>(1);
 
-  // Form state management (no mock data)
-  const [formData, setFormData] = useState<FormData>({
-    brand: "",
-    productName: "",
-    barcode: "",
-    stockQuantity: "",
-  });
+  // Core persisted data
+  const [records, setRecords] = useState<ProductRecord[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>(DEFAULT_CATEGORIES);
+  const [users, setUsers] = useState<UserItem[]>(DEFAULT_USERS);
+  const [activeUserId, setActiveUserId] = useState<string>(DEFAULT_USERS[0].id);
+  const [settings, setSettings] = useState<SystemSettings>(DEFAULT_SETTINGS);
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
 
-  // AI & Processing state
-  const [isAiProcessing, setIsAiProcessing] = useState(false);
-  const [aiErrorNotice, setAiErrorNotice] = useState<string | null>(null);
-  const [aiErrorType, setAiErrorType] = useState<"timeout" | "api" | null>(null);
-  const [aiDetected, setAiDetected] = useState(false);
-  const [, startTransition] = useTransition();
+  // Wizard draft
+  const [draft, setDraft] = useState<WizardDraft>(EMPTY_DRAFT);
 
-  // Sheets Saving & Toast state
-  const [isSaving, setIsSaving] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // UI & async states
+  const [isOcrLoading, setIsOcrLoading] = useState(false);
+  const [ocrMessage, setOcrMessage] = useState<string | null>(null);
+  const [isSavingRecord, setIsSavingRecord] = useState(false);
+  const [isSyncingSheets, setIsSyncingSheets] = useState(false);
+  const [sheetsConfig, setSheetsConfig] = useState<SheetsConfigStatus | null>(null);
+  const [toast, setToast] = useState<{ text: string; type: "success" | "error" | "info" } | null>(
+    null
+  );
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [printRecords, setPrintRecords] = useState<ProductRecord[]>([]);
+  const [appUrl, setAppUrl] = useState("http://localhost:3000");
 
-  // Camera UI state
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
-  const [torchOn, setTorchOn] = useState(false);
-  const [hasTorch, setHasTorch] = useState(false);
-  const [shutterEffect, setShutterEffect] = useState(false);
+  // Camera & file input refs
+  const barcodeCamRef = useRef<LiveCameraHandle | null>(null);
+  const ocrCamRef = useRef<LiveCameraHandle | null>(null);
+  const barcodeFileRef = useRef<HTMLInputElement | null>(null);
+  const ocrCameraFileRef = useRef<HTMLInputElement | null>(null);
+  const ocrGalleryFileRef = useRef<HTMLInputElement | null>(null);
+  const productPhotoCamRef = useRef<HTMLInputElement | null>(null);
+  const productPhotoGalleryRef = useRef<HTMLInputElement | null>(null);
 
-  // Batch Processing (Toplu İşlem) state
-  const [isBatchView, setIsBatchView] = useState(false);
-  const [isBatchProcessing, setIsBatchProcessing] = useState(false);
-  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number }>({
-    current: 0,
-    total: 0,
-  });
-  const [batchCurrentImage, setBatchCurrentImage] = useState<string | null>(null);
-  const [batchWaitingCooldown, setBatchWaitingCooldown] = useState(false);
-  const [batchStatusText, setBatchStatusText] = useState<string>("");
-  const [batchItems, setBatchItems] = useState<BatchItem[]>([]);
-  const [batchErrorLogs, setBatchErrorLogs] = useState<string[]>([]);
-  const [isBatchSavingAll, setIsBatchSavingAll] = useState(false);
+  const showToast = useCallback(
+    (text: string, type: "success" | "error" | "info" = "success") => {
+      setToast({ text, type });
+      setTimeout(() => {
+        setToast((prev) => (prev?.text === text ? null : prev));
+      }, 3200);
+    },
+    []
+  );
 
-  // Refs
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const stockInputRef = useRef<HTMLInputElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const batchFileInputRef = useRef<HTMLInputElement | null>(null);
-  const batchCancelRef = useRef(false);
-
-  // Prevent SSR locking by waiting for client-side mount
+  // Hydrate persisted state on mount
   useEffect(() => {
+    setRecords(readStorage<ProductRecord[]>(LS_KEYS.records, []));
+    setCategories(readStorage<CategoryItem[]>(LS_KEYS.categories, DEFAULT_CATEGORIES));
+    setUsers(readStorage<UserItem[]>(LS_KEYS.users, DEFAULT_USERS));
+    setSettings(readStorage<SystemSettings>(LS_KEYS.settings, DEFAULT_SETTINGS));
+    setAuditLogs(readStorage<AuditLogItem[]>(LS_KEYS.logs, []));
+    setActiveUserId(readStorage<string>(LS_KEYS.activeUserId, DEFAULT_USERS[0].id));
+    if (typeof window !== "undefined") {
+      setAppUrl(window.location.origin);
+    }
     setMounted(true);
+
+    checkSheetsConfig()
+      .then((cfg) => setSheetsConfig(cfg))
+      .catch(() => {});
   }, []);
 
-  // Stop camera tracks cleanly
-  const stopCamera = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => {
-        track.stop();
-      });
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-  }, []);
-
-  // Start camera stream with optimized constraints (640x480 for fast processing)
-  const startCamera = useCallback(async () => {
-    stopCamera();
-    setCameraError(null);
-    setTorchOn(false);
-
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError("Bu cihazda kamera erişimi desteklenmiyor.");
-      return;
-    }
-
+  // Persist changes to localStorage
+  useEffect(() => {
+    if (!mounted) return;
     try {
-      const constraints: MediaStreamConstraints = {
-        video: {
-          facingMode: { ideal: facingMode },
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-        },
-        audio: false,
+      window.localStorage.setItem(LS_KEYS.records, JSON.stringify(records));
+    } catch {}
+  }, [records, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      window.localStorage.setItem(LS_KEYS.categories, JSON.stringify(categories));
+    } catch {}
+  }, [categories, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      window.localStorage.setItem(LS_KEYS.users, JSON.stringify(users));
+    } catch {}
+  }, [users, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      window.localStorage.setItem(LS_KEYS.settings, JSON.stringify(settings));
+    } catch {}
+  }, [settings, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      window.localStorage.setItem(LS_KEYS.logs, JSON.stringify(auditLogs.slice(0, 100)));
+    } catch {}
+  }, [auditLogs, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      window.localStorage.setItem(LS_KEYS.activeUserId, JSON.stringify(activeUserId));
+    } catch {}
+  }, [activeUserId, mounted]);
+
+  const activeUser = useMemo(
+    () => users.find((u) => u.id === activeUserId) || users[0] || DEFAULT_USERS[0],
+    [users, activeUserId]
+  );
+
+  const nextRowId = useMemo(
+    () => (records.length > 0 ? Math.max(...records.map((r) => r.id)) + 1 : 1),
+    [records]
+  );
+
+  const todayCount = useMemo(() => {
+    const today = getTodayPrefix();
+    return records.filter((r) => r.olusturmaTarihi.startsWith(today)).length;
+  }, [records]);
+
+  const hasDraft = useMemo(
+    () =>
+      Boolean(
+        draft.barkod ||
+          draft.marka ||
+          draft.urunAdi ||
+          draft.olcu ||
+          draft.kategori ||
+          draft.alisFiyati ||
+          draft.satisFiyati ||
+          draft.fotograf
+      ),
+    [draft]
+  );
+
+  const addLog = useCallback(
+    (
+      islem: AuditLogItem["islem"],
+      detay: string,
+      hedefId?: number,
+      userOverride?: string
+    ) => {
+      const now = new Date();
+      const entry: AuditLogItem = {
+        id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kullanici: userOverride || activeUser.ad,
+        islem,
+        hedefId,
+        detay,
+        saat: formatTime(now),
+        tarih: formatDateTime(now),
       };
+      setAuditLogs((prev) => [entry, ...prev].slice(0, 100));
+    },
+    [activeUser.ad]
+  );
 
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      streamRef.current = stream;
-
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => {});
-      }
-
-      // Check if torch is supported
-      const videoTrack = stream.getVideoTracks()[0];
-      if (videoTrack && typeof videoTrack.getCapabilities === "function") {
-        const capabilities = videoTrack.getCapabilities() as MediaTrackCapabilities & {
-          torch?: boolean;
-        };
-        setHasTorch(Boolean(capabilities?.torch));
-      }
-    } catch (err: unknown) {
-      const errorMsg =
-        err instanceof Error ? err.message : "Kamera başlatılamadı.";
-      console.warn("Kamera erişim hatası:", errorMsg);
-      setCameraError(
-        "Kamera erişimi sağlanamadı. Lütfen kamera izinlerini kontrol edin veya cihaz kamerasını etkinleştirin."
-      );
-    }
-  }, [facingMode, stopCamera]);
-
-  // Manage camera lifecycle based on state
-  useEffect(() => {
-    if (mounted && currentState === "camera" && !isAiProcessing && !isBatchView) {
-      startCamera();
-    } else {
-      stopCamera();
-    }
-
-    return () => {
-      stopCamera();
-    };
-  }, [mounted, currentState, isAiProcessing, isBatchView, startCamera, stopCamera]);
-
-  // Auto-focus stock quantity input immediately upon rendering Form State (Safe: no setState)
-  useEffect(() => {
-    if (currentState === "form" && !isBatchView) {
-      const timer = setTimeout(() => {
-        if (stockInputRef.current) {
-          stockInputRef.current.focus();
-          stockInputRef.current.select();
-        }
-      }, 150);
-      return () => clearTimeout(timer);
-    }
-  }, [currentState, isBatchView]);
-
-  // Process image with Gemini Vision via Server Action (15s kontrollü timeout, unique requestId, performance measurement)
-  const runAiVisionProcessing = async (base64Image: string, requestId: string) => {
-    setIsAiProcessing(true);
-    setAiErrorNotice(null);
-    setAiErrorType(null);
-    setAiDetected(false);
-    setSaveError(null);
-
-    const startTime = performance.now();
-    console.log(`[RequestID: ${requestId}] Frontend: İstek başlatıldı (15s zaman aşımı kontrolü). Boyut: ~${Math.round(base64Image.length / 1024)} KB`);
-
-    try {
-      // Fail-Fast + 15s Timeout: API çağrısı için while veya retry döngüsü yok, tekil istek
-      const result = await processImageWithTimeout(base64Image, requestId);
-
-      const duration = Math.round(performance.now() - startTime);
-      console.log(`[RequestID: ${requestId}] Gerçek işleme süresi: ${duration} ms`);
-
-      const brand = typeof result?.marka === "string" ? result.marka.trim() : "";
-      const product = typeof result?.urunAdi === "string" ? result.urunAdi.trim() : "";
-      const barcode = typeof result?.barkod === "string" ? result.barkod.trim() : "";
-
-      if (brand || product || barcode) {
-        setFormData({
-          brand: brand || "Bilinmiyor",
-          productName: product || "",
-          barcode: barcode || "",
-          stockQuantity: "",
-        });
-        setAiDetected(true);
-      } else {
-        setFormData({
-          brand: "",
-          productName: "",
-          barcode: "",
-          stockQuantity: "",
-        });
-      }
-    } catch (err: any) {
-      const duration = Math.round(performance.now() - startTime);
-      console.log(`[RequestID: ${requestId}] Gerçek işleme süresi: ${duration} ms`);
-
-      // Hata Ayrıştırması: 'Zaman Aşımı (Timeout)' mu yoksa 'Google API / Sunucu Hatası' mı?
-      const isTimeout =
-        err?.name === "TimeoutError" ||
-        err?.message === "ZAMAN_ASIMI" ||
-        err?.message?.toLowerCase().includes("timeout") ||
-        err?.message?.toLowerCase().includes("zaman aşımı");
-
-      if (isTimeout) {
-        setAiErrorType("timeout");
-        setAiErrorNotice(
-          "İstek 15 saniye içinde tamamlanamadı ve zaman aşımına uğradı. Sunucu veya internet bağlantısı geç yanıt verdi. 'Yeniden Çek' butonuyla tekrar deneyebilir veya bilgileri elle doldurabilirsiniz."
-        );
-      } else {
-        setAiErrorType("api");
-        const detailMsg = err?.message || "Google API yanıt vermedi veya geçersiz yanıt döndü.";
-        setAiErrorNotice(
-          `Google API / Sunucu Hatası: ${detailMsg}. Bilgileri elle doldurabilir veya 'Yeniden Çek' butonu ile yeni fotoğraf deneyebilirsiniz.`
-        );
-      }
-
-      setFormData({
-        brand: "",
-        productName: "",
-        barcode: "",
-        stockQuantity: "",
-      });
-    } finally {
-      setIsAiProcessing(false);
-      setCurrentState("form");
-    }
-  };
-
-  // 'FOTOĞRAF ÇEK' BUTONU ONCLICK FONKSİYONU:
-  // Benzersiz RequestID üretir, video karesini alır, compressImage ile sıkıştırır ve processImage'e gönderir.
-  const capturePhoto = async () => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    // Deklanşör flaş animasyonu
-    setShutterEffect(true);
-    setTimeout(() => setShutterEffect(false), 150);
-
-    // Her işlemde benzersiz Request ID (crypto.randomUUID)
-    const requestId = generateRequestId();
-
-    // Video akışından ham görüntüyü bir canvas üzerine aktar
-    const tempCanvas = document.createElement("canvas");
-    tempCanvas.width = video.videoWidth || 640;
-    tempCanvas.height = video.videoHeight || 480;
-    const ctx = tempCanvas.getContext("2d");
-    if (!ctx) return;
-
-    if (facingMode === "user") {
-      ctx.translate(tempCanvas.width, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
-    const rawImageSrc = tempCanvas.toDataURL("image/jpeg", 0.95);
-
-    // İstemci tarafında kesin sıkıştırma fonksiyonunu çalıştır (maksimum 640x480, %50 JPEG kalitesi)
-    let compressedImage = rawImageSrc;
-    try {
-      compressedImage = await compressImage(rawImageSrc);
-    } catch (err) {
-      console.warn("Kamera görüntüsü sıkıştırma uyarısı, ham veri ile devam ediliyor:", err);
-    }
-
-    // Kamera donanımını kapat ve önizlemeyi kaydet
-    stopCamera();
-    setCapturedImage(compressedImage);
-
-    // Dönen sıkıştırılmış base64 string ve Request ID Server Action'a verilsin
-    startTransition(() => {
-      runAiVisionProcessing(compressedImage, requestId);
-    });
-  };
-
-  // Toggle flashlight / torch
-  const toggleTorch = async () => {
-    if (!streamRef.current) return;
-    const track = streamRef.current.getVideoTracks()[0];
-    if (track) {
-      try {
-        const newTorchState = !torchOn;
-        await (track as MediaStreamTrack & {
-          applyConstraints: (c: unknown) => Promise<void>;
-        }).applyConstraints({
-          advanced: [{ torch: newTorchState }],
-        });
-        setTorchOn(newTorchState);
-      } catch (e) {
-        console.warn("Torch not supported", e);
-      }
-    }
-  };
-
-  // Flip camera between environment and user
-  const toggleCameraFacing = () => {
-    setFacingMode((prev) => (prev === "environment" ? "user" : "environment"));
-  };
-
-  // Fallback: File upload when camera is unavailable (sıkıştırma köprüsünü çalıştırır)
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const result = event.target?.result as string;
-      if (result) {
-        const requestId = generateRequestId();
-
-        try {
-          const compressed = await compressImage(result);
-          stopCamera();
-          setCapturedImage(compressed);
-          startTransition(() => {
-            runAiVisionProcessing(compressed, requestId);
-          });
-        } catch (err) {
-          console.error("Dosya sıkıştırma hatası:", err);
-          setAiErrorType("api");
-          setAiErrorNotice("Seçilen görsel işlenemedi veya dosya bozuk.");
-          setCurrentState("form");
-        }
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
-  // Helper: Dosyayı Base64 DataURL formatında oku
-  const readFileAsDataURL = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
+  // Helper: read file as compressed DataURL
+  const readAndCompressFile = async (file: File): Promise<string> => {
+    const raw = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(new Error(`Dosya okunamadı: ${file.name}`));
+      reader.onerror = () => reject(new Error("Dosya okunamadı"));
       reader.readAsDataURL(file);
     });
+    return compressImage(raw, 640, 480, 0.55);
   };
 
-  // TOPLU İŞLEM (BATCH PROCESSING) - ASLA PES ETMEYEN (INFINITE RETRY) MANTIĞI:
-  // Zaman aşımı yok; 503/yoğunluk hatalarında fotoğrafı asla atlamaz.
-  // 5 saniye bekleyip aynı fotoğrafı yeniden dener, Google Sheets'e kaydedilince sıradakine geçer.
-  const handleBatchUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+  // STEP 1: Barcode handlers
+  const handleBarcodeDetected = useCallback(
+    (code: string) => {
+      setDraft((prev) => ({ ...prev, barkod: code, barkodTipi: "okunan" }));
+      showToast(`Barkod okundu: ${code}`, "success");
+    },
+    [showToast]
+  );
+
+  const handleGenerateSystemBarcode = () => {
+    const seq = draft.editingId || nextRowId;
+    const generated = generateEAN13(settings.barkodOneki || "290", seq + 300);
+    setDraft((prev) => ({
+      ...prev,
+      barkod: generated,
+      barkodTipi: "sistem",
+    }));
+    addLog("barkod_uret", generated, draft.editingId || nextRowId);
+    showToast(`Sistem barkodu üretildi: ${generated}`, "info");
+  };
+
+  const runBarcodeOcr = async (rawOrCompressed: string) => {
+    setIsOcrLoading(true);
+    setOcrMessage("Barkod okunuyor...");
+    try {
+      const compressed = await compressImage(rawOrCompressed, 640, 480, 0.6);
+      const code = await readBarcodeFromImage(compressed);
+      if (code) {
+        setDraft((prev) => ({ ...prev, barkod: code, barkodTipi: "okunan" }));
+        showToast(`Barkod okundu: ${code}`, "success");
+      } else {
+        showToast("Görüntüde okunabilir barkod bulunamadı.", "error");
+      }
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Barkod okunamadı.", "error");
+    } finally {
+      setIsOcrLoading(false);
+      setOcrMessage(null);
+    }
+  };
+
+  const handleBarcodePhotoCapture = async () => {
+    const frame = barcodeCamRef.current?.captureFrame();
+    if (!frame) {
+      barcodeFileRef.current?.click();
+      return;
+    }
+    await runBarcodeOcr(frame);
+  };
+
+  const handleBarcodeFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
     e.target.value = "";
-    if (files.length === 0) return;
-
-    stopCamera();
-    batchCancelRef.current = false;
-    setIsBatchView(true);
-    setIsBatchProcessing(true);
-    setBatchItems([]);
-    setBatchErrorLogs([]);
-    setBatchWaitingCooldown(false);
-    setBatchStatusText("Durum: Kuyruk başlatılıyor...");
-    setBatchCurrentImage(null);
-    setBatchProgress({ current: 0, total: files.length });
-
-    let index = 0;
-
-    for (const file of files) {
-      if (batchCancelRef.current) {
-        setBatchStatusText(`Durum: İşlem kullanıcı tarafından durduruldu.`);
-        break;
-      }
-
-      index += 1;
-      setBatchProgress({ current: index, total: files.length });
-
-      // 1. Resmi oku ve mevcut compressImage fonksiyonu ile sıkıştır (640x480, %50 JPEG)
-      let compressedBase64 = "";
-      try {
-        setBatchStatusText(`Durum: "${file.name}" sıkıştırılıyor...`);
-        const rawDataUrl = await readFileAsDataURL(file);
-        compressedBase64 = await compressImage(rawDataUrl);
-        setBatchCurrentImage(compressedBase64);
-      } catch (fileErr: any) {
-        console.error(`Dosya okuma/sıkıştırma hatası [${file.name}]:`, fileErr);
-        setBatchErrorLogs((prev) => [
-          ...prev,
-          `#${index} [${file.name}]: Dosya okunamadı/bozuk (${fileErr?.message || "hata"})`,
-        ]);
-        continue;
-      }
-
-      let success = false;
-      let attempt = 0;
-
-      // İnatçı Tekrar Döngüsü: Fotoğraf Google Sheets'e kaydedilene kadar asla pes etmez
-      while (!success) {
-        if (batchCancelRef.current) {
-          setBatchStatusText(`Durum: İşlem kullanıcı tarafından durduruldu.`);
-          break;
-        }
-
-        attempt += 1;
-        const requestId = generateRequestId();
-        const startTime = performance.now();
-
-        try {
-          setBatchStatusText(
-            attempt === 1
-              ? `Durum: "${file.name}" analiz ediliyor (zaman aşımı yok)...`
-              : `Durum: "${file.name}" yeniden deneniyor (Deneme #${attempt})...`
-          );
-
-          console.log(
-            `[RequestID: ${requestId}] Batch (${index}/${files.length}, Deneme #${attempt}): "${file.name}" (~${Math.round(compressedBase64.length / 1024)} KB) gönderiliyor (Timeout yok)...`
-          );
-
-          // Zaman Aşımını Kaldır: Promise.race veya timeout yok, istek ne kadar sürerse sürsün bekler
-          const result = await processImage(compressedBase64, requestId);
-
-          const duration = Math.round(performance.now() - startTime);
-          console.log(
-            `[RequestID: ${requestId}] Gerçek işleme süresi: ${duration} ms (Batch ${index}/${files.length}, Deneme #${attempt})`
-          );
-
-          const brand = typeof result?.marka === "string" ? result.marka.trim() : "";
-          const product = typeof result?.urunAdi === "string" ? result.urunAdi.trim() : "";
-          const barcode = typeof result?.barkod === "string" ? result.barkod.trim() : "";
-
-          // Google Sheets'e kaydet
-          setBatchStatusText(`Durum: "${brand || file.name}" Google Sheets'e kaydediliyor...`);
-          const sheetsRes = await saveToSheets(
-            brand || "Bilinmiyor",
-            product || "İsimsiz Ürün",
-            barcode || "",
-            1
-          );
-
-          if (!sheetsRes.success) {
-            throw new Error(sheetsRes.error || "Google E-Tabloya kaydedilemedi.");
-          }
-
-          // Başarı Durumu: Google Sheets'e başarıyla kaydedilince success = true yapıp döngüyü bitir
-          success = true;
-          setBatchStatusText(`Durum: "${brand || file.name}" Google Sheets'e başarıyla kaydedildi!`);
-
-          setBatchItems((prev) => [
-            ...prev,
-            {
-              id: requestId,
-              fileName: file.name,
-              thumbnail: compressedBase64,
-              marka: brand || "Bilinmiyor",
-              urunAdi: product || "",
-              barkod: barcode || "",
-              stok: "1",
-              status: "success",
-              saved: true,
-            },
-          ]);
-        } catch (err: any) {
-          // Fotoğrafı atlama (skip etme)! 5 saniye bekle ve AYNI fotoğrafı tekrar dene.
-          const duration = Math.round(performance.now() - startTime);
-          const errMsg = err?.message || "Google API / Sunucu hatası";
-
-          console.warn(
-            `[RequestID: ${requestId}] Batch (${index}/${files.length}, Deneme #${attempt}) HATA (${duration} ms): ${errMsg} -> 5sn sonra aynı fotoğraf tekrar denenecek.`
-          );
-
-          setBatchStatusText("Durum: Google sunucuları yoğun, 5 saniye sonra tekrar deneniyor...");
-          setBatchErrorLogs((prev) => [
-            ...prev.slice(-29),
-            `#${index} [${file.name} - Deneme #${attempt}]: ${errMsg} (5sn sonra tekrar)`,
-          ]);
-
-          setBatchWaitingCooldown(true);
-          await new Promise((res) => setTimeout(res, 5000));
-          setBatchWaitingCooldown(false);
-        }
-      }
-
-      if (batchCancelRef.current) break;
-
-      // Bir sonraki fotoğrafa geçmeden önce API limit koruması (3s bekleme)
-      if (index < files.length) {
-        setBatchStatusText("Durum: Sıradaki fotoğraf için 3 saniye bekleniyor...");
-        setBatchWaitingCooldown(true);
-        await new Promise((res) => setTimeout(res, 3000));
-        setBatchWaitingCooldown(false);
-      }
-    }
-
-    setIsBatchProcessing(false);
-    setBatchWaitingCooldown(false);
-    setBatchCurrentImage(null);
-    if (!batchCancelRef.current) {
-      setBatchStatusText("Durum: Tüm fotoğraflar Google Sheets'e kaydedildi!");
+    if (!file) return;
+    try {
+      const compressed = await readAndCompressFile(file);
+      await runBarcodeOcr(compressed);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Görsel okunamadı.", "error");
     }
   };
 
-  // Batch item field updater
-  const updateBatchItem = (id: string, field: "marka" | "urunAdi" | "barkod" | "stok", value: string) => {
-    setBatchItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
+  // STEP 2: Brand & Product OCR handlers
+  const runProductLabelOcr = async (imageDataUrl: string) => {
+    setIsOcrLoading(true);
+    setOcrMessage("Etiket ve yazılar yapay zeka ile okunuyor...");
+    try {
+      const compressed = await compressImage(imageDataUrl, 640, 480, 0.55);
+      const res = await processImage(compressed);
+      setDraft((prev) => ({
+        ...prev,
+        marka: res.marka || prev.marka,
+        urunAdi: res.urunAdi || prev.urunAdi,
+        olcu: res.olcu || prev.olcu,
+        barkod: prev.barkod || res.barkod || "",
+        barkodTipi: prev.barkod ? prev.barkodTipi : res.barkod ? "okunan" : prev.barkodTipi,
+      }));
+      if (res.marka || res.urunAdi || res.olcu) {
+        showToast("Etiket bilgileri okundu ve dolduruldu!", "success");
+      } else {
+        showToast("Etiketten metin okunamadı, elle girebilirsiniz.", "info");
+      }
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "OCR hatası oluştu.", "error");
+    } finally {
+      setIsOcrLoading(false);
+      setOcrMessage(null);
+    }
+  };
+
+  const handleOcrLiveCapture = async () => {
+    const frame = ocrCamRef.current?.captureFrame();
+    if (!frame) {
+      ocrCameraFileRef.current?.click();
+      return;
+    }
+    await runProductLabelOcr(frame);
+  };
+
+  const handleOcrFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const compressed = await readAndCompressFile(file);
+      await runProductLabelOcr(compressed);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Dosya işlenemedi.", "error");
+    }
+  };
+
+  const handleProductPhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const compressed = await readAndCompressFile(file);
+      setDraft((prev) => ({ ...prev, fotograf: compressed }));
+      showToast("Ürün fotoğrafı eklendi.", "success");
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Fotoğraf eklenemedi.", "error");
+    }
+  };
+
+  // STEP 4: Category & Group helpers
+  const selectedCategoryObj = useMemo(
+    () => categories.find((c) => c.ad === draft.kategori) || null,
+    [categories, draft.kategori]
+  );
+
+  const handleAddCategory = () => {
+    const name = window.prompt("Yeni kategori adı:");
+    if (!name || !name.trim()) return;
+    const clean = name.trim();
+    if (categories.some((c) => c.ad.toLowerCase() === clean.toLowerCase())) {
+      showToast("Bu kategori zaten mevcut.", "info");
+      return;
+    }
+    const newCat: CategoryItem = {
+      id: `cat_${Date.now()}`,
+      ad: clean,
+      gruplar: [],
+    };
+    setCategories((prev) => [...prev, newCat]);
+    setDraft((prev) => ({ ...prev, kategori: clean, urunGrubu: "" }));
+    showToast(`Kategori eklendi: ${clean}`, "success");
+  };
+
+  const handleAddGroupToCategory = (catId: string) => {
+    const target = categories.find((c) => c.id === catId);
+    if (!target) return;
+    const groupName = window.prompt(`"${target.ad}" kategorisine yeni ürün grubu:`);
+    if (!groupName || !groupName.trim()) return;
+    const clean = groupName.trim();
+    setCategories((prev) =>
+      prev.map((c) =>
+        c.id === catId && !c.gruplar.includes(clean)
+          ? { ...c, gruplar: [...c.gruplar, clean] }
+          : c
+      )
+    );
+    if (draft.kategori === target.ad) {
+      setDraft((prev) => ({ ...prev, urunGrubu: clean }));
+    }
+    showToast(`Grup eklendi: ${clean}`, "success");
+  };
+
+  const handleRenameCategory = (catId: string) => {
+    const target = categories.find((c) => c.id === catId);
+    if (!target) return;
+    const nextName = window.prompt("Kategori adını düzenle:", target.ad);
+    if (!nextName || !nextName.trim()) return;
+    const clean = nextName.trim();
+    setCategories((prev) => prev.map((c) => (c.id === catId ? { ...c, ad: clean } : c)));
+    if (draft.kategori === target.ad) {
+      setDraft((prev) => ({ ...prev, kategori: clean }));
+    }
+  };
+
+  const handleRenameGroup = (catId: string, oldGroup: string) => {
+    const nextName = window.prompt("Grup adını düzenle:", oldGroup);
+    if (!nextName || !nextName.trim()) return;
+    const clean = nextName.trim();
+    setCategories((prev) =>
+      prev.map((c) =>
+        c.id === catId
+          ? { ...c, gruplar: c.gruplar.map((g) => (g === oldGroup ? clean : g)) }
+          : c
+      )
+    );
+    if (draft.urunGrubu === oldGroup) {
+      setDraft((prev) => ({ ...prev, urunGrubu: clean }));
+    }
+  };
+
+  // STEP 6: Final Save (Local DB + Auto Google Sheets Sync if configured)
+  const handleSaveRecord = async () => {
+    if (isSavingRecord) return;
+    setIsSavingRecord(true);
+
+    const isEditing = draft.editingId !== null;
+    const targetId = draft.editingId ?? nextRowId;
+    const nowStr = formatDateTime();
+
+    let finalBarcode = draft.barkod.trim();
+    let finalBarcodeType = draft.barkodTipi;
+
+    if (!finalBarcode) {
+      finalBarcode = generateEAN13(settings.barkodOneki || "290", targetId + 300);
+      finalBarcodeType = "sistem";
+      addLog("barkod_uret", finalBarcode, targetId);
+    }
+
+    const existing = isEditing ? records.find((r) => r.id === targetId) : undefined;
+
+    const record: ProductRecord = {
+      id: targetId,
+      barkod: finalBarcode,
+      barkodTipi: finalBarcodeType,
+      marka: draft.marka.trim() || "Markasız",
+      urunAdi: draft.urunAdi.trim(),
+      olcu: draft.olcu.trim(),
+      stok: Math.max(0, Number(draft.stok) || 0),
+      kategori: draft.kategori.trim(),
+      urunGrubu: draft.urunGrubu.trim(),
+      alisFiyati: parsePrice(draft.alisFiyati),
+      satisFiyati: parsePrice(draft.satisFiyati),
+      fotograf: draft.fotograf || undefined,
+      kullanici: activeUser.ad,
+      olusturmaTarihi: existing?.olusturmaTarihi || nowStr,
+      guncellemeTarihi: isEditing ? nowStr : undefined,
+    };
+
+    const nextRecords = isEditing
+      ? records.map((r) => (r.id === targetId ? record : r))
+      : [...records, record];
+
+    setRecords(nextRecords);
+    addLog(
+      isEditing ? "guncelle" : "kaydet",
+      JSON.stringify({
+        marka: record.marka,
+        urun_adi: record.urunAdi || null,
+        stok: record.stok,
+        barkod: record.barkod,
+      }),
+      targetId
+    );
+
+    // Sync with Google Sheets automatically if service account + sheet ID are configured
+    const targetSheetId = settings.googleSheetId || sheetsConfig?.defaultSheetId || "";
+    let sheetsSyncedMsg = "";
+    if (sheetsConfig?.hasServiceAccount && targetSheetId) {
+      try {
+        const res = isEditing
+          ? await syncAllToSheets(nextRecords, targetSheetId, settings.googleSheetSayfa)
+          : await saveRecordToSheets(record, targetSheetId, settings.googleSheetSayfa);
+        if (res.success) {
+          setSettings((prev) => ({ ...prev, sonSheetsSenkron: formatTime() }));
+          sheetsSyncedMsg = " + Google E-Tablo";
+        }
+      } catch {
+        // Local record already saved safely
+      }
+    }
+
+    setDraft(EMPTY_DRAFT);
+    setStep(1);
+    setIsSavingRecord(false);
+    showToast(
+      isEditing
+        ? `Satır #${targetId} güncellendi${sheetsSyncedMsg}!`
+        : `Satır #${targetId} kaydedildi${sheetsSyncedMsg}!`,
+      "success"
     );
   };
 
-  // Save a single batch item to Google Sheets
-  const handleSaveBatchItem = async (id: string) => {
-    const target = batchItems.find((item) => item.id === id);
-    if (!target || target.saved || target.status !== "success") return;
+  // Edit / Delete from RecordsTab
+  const handleEditRecord = (record: ProductRecord) => {
+    setDraft({
+      editingId: record.id,
+      barkod: record.barkod,
+      barkodTipi: record.barkodTipi,
+      marka: record.marka === "Markasız" ? "" : record.marka,
+      urunAdi: record.urunAdi,
+      olcu: record.olcu,
+      stok: record.stok,
+      kategori: record.kategori,
+      urunGrubu: record.urunGrubu,
+      alisFiyati: record.alisFiyati !== null ? String(record.alisFiyati) : "",
+      satisFiyati: record.satisFiyati !== null ? String(record.satisFiyati) : "",
+      fotograf: record.fotograf || "",
+    });
+    setActiveTab("giris");
+    setStep(6);
+  };
 
-    const stockNum = parseInt(target.stok, 10);
-    const validStock = isNaN(stockNum) ? 0 : stockNum;
+  const handleDeleteRecord = (record: ProductRecord) => {
+    const ok = window.confirm(`#${record.id} (${record.marka} ${record.urunAdi}) silinsin mi?`);
+    if (!ok) return;
+    setRecords((prev) => prev.filter((r) => r.id !== record.id));
+    addLog("sil", `${record.marka} ${record.urunAdi}`, record.id);
+    if (draft.editingId === record.id) {
+      setDraft(EMPTY_DRAFT);
+      setStep(1);
+    }
+    showToast(`#${record.id} silindi.`, "info");
+  };
 
+  const handleCancelEdit = () => {
+    setDraft(EMPTY_DRAFT);
+    setStep(1);
+    showToast("Düzenleme iptal edildi.", "info");
+  };
+
+  // Excel export handler
+  const handleExportExcel = (list?: ProductRecord[]) => {
+    const target = list ?? records;
+    if (target.length === 0) {
+      showToast("Excel için dışa aktarılacak kayıt yok.", "info");
+      return;
+    }
+    exportToExcel(target, "urunler.xlsx");
+    setSettings((prev) => ({ ...prev, sonExcelGuncelleme: formatTime() }));
+    showToast(`Excel indirildi (${target.length} kayıt).`, "success");
+  };
+
+  // System Tab: Save & Sync Settings
+  const handleSaveAndSyncSettings = async (nextSettings: SystemSettings) => {
+    setSettings(nextSettings);
+    addLog(
+      "ayar",
+      `onek:${nextSettings.barkodOneki}, sayfa:${nextSettings.googleSheetSayfa}`
+    );
+
+    const targetSheetId = nextSettings.googleSheetId || sheetsConfig?.defaultSheetId || "";
+    if (!sheetsConfig?.hasServiceAccount) {
+      showToast("Ayarlar kaydedildi. (Google E-Tablo senkronu için .env servis hesabı gerekli)", "info");
+      return;
+    }
+    if (!targetSheetId) {
+      showToast("Ayarlar kaydedildi. (Senkron için Google E-Tablo ID veya URL girin)", "info");
+      return;
+    }
+
+    setIsSyncingSheets(true);
     try {
-      const res = await saveToSheets(
-        target.marka || "Bilinmiyor",
-        target.urunAdi || "İsimsiz Ürün",
-        target.barkod || "",
-        validStock
-      );
+      const res = await syncAllToSheets(records, targetSheetId, nextSettings.googleSheetSayfa);
       if (res.success) {
-        setBatchItems((prev) =>
-          prev.map((item) => (item.id === id ? { ...item, saved: true } : item))
-        );
-        setToastMessage(`Kaydedildi: ${target.marka}`);
-        setTimeout(() => setToastMessage(null), 2500);
+        const nowTime = formatTime();
+        setSettings((prev) => ({ ...prev, sonSheetsSenkron: nowTime }));
+        addLog("senkronla", `${records.length} kayıt Google E-Tabloya aktarıldı`);
+        showToast(res.message || "Google E-Tablo senkronize edildi!", "success");
       } else {
-        setBatchErrorLogs((prev) => [
-          ...prev,
-          `Kayıt Hatası [${target.fileName}]: ${res.error || "Bilinmeyen hata"}`,
-        ]);
-      }
-    } catch (err: any) {
-      setBatchErrorLogs((prev) => [
-        ...prev,
-        `Kayıt Hatası [${target.fileName}]: ${err?.message || "Sunucu hatası"}`,
-      ]);
-    }
-  };
-
-  // Save all unsaved successful batch items sequentially to Google Sheets
-  const handleSaveAllBatchItems = async () => {
-    if (isBatchSavingAll || isBatchProcessing) return;
-    const unsaved = batchItems.filter((item) => item.status === "success" && !item.saved);
-    if (unsaved.length === 0) return;
-
-    setIsBatchSavingAll(true);
-    let savedCount = 0;
-
-    for (const item of unsaved) {
-      const stockNum = parseInt(item.stok, 10);
-      const validStock = isNaN(stockNum) ? 0 : stockNum;
-
-      try {
-        const res = await saveToSheets(
-          item.marka || "Bilinmiyor",
-          item.urunAdi || "İsimsiz Ürün",
-          item.barkod || "",
-          validStock
-        );
-        if (res.success) {
-          savedCount += 1;
-          setBatchItems((prev) =>
-            prev.map((curr) => (curr.id === item.id ? { ...curr, saved: true } : curr))
-          );
-        } else {
-          setBatchErrorLogs((prev) => [
-            ...prev,
-            `Sheets Hatası [${item.fileName}]: ${res.error || "Kaydedilemedi"}`,
-          ]);
-        }
-      } catch (err: any) {
-        setBatchErrorLogs((prev) => [
-          ...prev,
-          `Sheets Hatası [${item.fileName}]: ${err?.message || "Bağlantı hatası"}`,
-        ]);
-      }
-    }
-
-    setIsBatchSavingAll(false);
-    if (savedCount > 0) {
-      setToastMessage(`Başarılı: ${savedCount} ürün E-Tabloya kaydedildi!`);
-      setTimeout(() => setToastMessage(null), 3200);
-    }
-  };
-
-  // Close Batch View and return to Camera State
-  const handleCloseBatchView = () => {
-    if (isBatchProcessing) {
-      batchCancelRef.current = true;
-    }
-    setIsBatchView(false);
-    setIsBatchProcessing(false);
-    setBatchWaitingCooldown(false);
-    setBatchStatusText("");
-    setBatchCurrentImage(null);
-    setCurrentState("camera");
-  };
-
-  // Quick quantity increment/decrement helpers for warehouse use
-  const adjustQuantity = (amount: number) => {
-    const current = parseInt(formData.stockQuantity, 10);
-    const valid = isNaN(current) ? 0 : current;
-    const next = Math.max(0, valid + amount);
-    setFormData((prev) => ({ ...prev, stockQuantity: next.toString() }));
-  };
-
-  // Reset and return to camera state
-  const handleCancelAndRetake = () => {
-    setCapturedImage(null);
-    setAiDetected(false);
-    setAiErrorNotice(null);
-    setAiErrorType(null);
-    setSaveError(null);
-    setFormData({ brand: "", productName: "", barcode: "", stockQuantity: "" });
-    setCurrentState("camera");
-  };
-
-  // Save handler: Saves confirmed data to Google Sheets via Server Action
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isSaving) return; // Prevent double clicks
-
-    setIsSaving(true);
-    setSaveError(null);
-
-    const stockNumber = parseInt(formData.stockQuantity, 10);
-    const validStock = isNaN(stockNumber) ? 0 : stockNumber;
-
-    try {
-      const res = await saveToSheets(
-        formData.brand || "Bilinmiyor",
-        formData.productName || "İsimsiz Ürün",
-        formData.barcode || "",
-        validStock
-      );
-
-      if (res.success) {
-        // Quick 'Başarılı' toast message
-        setToastMessage("Başarılı: E-Tabloya Kaydedildi!");
-
-        // Reset all states
-        setCapturedImage(null);
-        setAiDetected(false);
-        setAiErrorNotice(null);
-        setAiErrorType(null);
-        setFormData({ brand: "", productName: "", barcode: "", stockQuantity: "" });
-
-        // Return directly to Camera State ready for the next item
-        setTimeout(() => {
-          setCurrentState("camera");
-        }, 750);
-
-        // Hide toast message after 3 seconds
-        setTimeout(() => {
-          setToastMessage(null);
-        }, 3200);
-      } else {
-        setSaveError(res.error || "Google E-Tabloya kaydedilemedi.");
+        showToast(res.error || "Google E-Tablo senkronu başarısız.", "error");
       }
     } catch (err: unknown) {
-      console.error("Sheets save execution error:", err);
-      const errMsg =
-        err instanceof Error ? err.message : "Sunucuya bağlanırken bir hata oluştu.";
-      setSaveError(errMsg);
+      showToast(err instanceof Error ? err.message : "Senkron hatası.", "error");
     } finally {
-      setIsSaving(false);
+      setIsSyncingSheets(false);
     }
   };
 
-  // SSR Loading Placeholder
+  // User Management handlers
+  const handleAddUser = (ad: string, pin: string, rol: UserRole) => {
+    const item: UserItem = {
+      id: `u_${Date.now()}`,
+      ad,
+      pin,
+      rol,
+      aktif: true,
+    };
+    setUsers((prev) => [...prev, item]);
+    showToast(`Kullanıcı eklendi: ${ad}`, "success");
+  };
+
+  const handleChangeUserPin = (userId: string) => {
+    const target = users.find((u) => u.id === userId);
+    if (!target) return;
+    const nextPin = window.prompt(`${target.ad} için yeni PIN (en az 4 hane):`);
+    if (!nextPin || nextPin.trim().length < 4) {
+      if (nextPin !== null) showToast("PIN en az 4 karakter olmalıdır.", "error");
+      return;
+    }
+    setUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, pin: nextPin.trim() } : u))
+    );
+    showToast(`${target.ad} PIN güncellendi.`, "success");
+  };
+
+  const handleToggleUserActive = (userId: string) => {
+    setUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, aktif: !u.aktif } : u))
+    );
+  };
+
+  const handleSwitchUser = (user: UserItem) => {
+    if (user.id === activeUser.id) return;
+    const enteredPin = window.prompt(`"${user.ad}" hesabına geçmek için PIN girin:`);
+    if (enteredPin === null) return;
+    if (enteredPin.trim() !== user.pin) {
+      showToast("Hatalı PIN!", "error");
+      return;
+    }
+    setActiveUserId(user.id);
+    showToast(`Aktif kullanıcı: ${user.ad}`, "success");
+  };
+
+  // Navigation helpers for Wizard
+  const goPrevStep = () => setStep((s) => (s > 1 ? ((s - 1) as WizardStep) : 1));
+  const goNextStep = () => setStep((s) => (s < 6 ? ((s + 1) as WizardStep) : 6));
+
   if (!mounted) {
     return (
-      <main className="w-full h-dvh bg-black flex flex-col items-center justify-center text-zinc-400 font-mono text-sm select-none">
-        <Loader2 className="w-9 h-9 text-amber-400 animate-spin mb-3 stroke-[2.5]" />
-        <span>Kamera Yükleniyor...</span>
+      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-[#1e4b75] animate-spin" />
       </main>
     );
   }
 
-  return (
-    <main className="relative w-full h-dvh bg-black text-zinc-100 flex flex-col overflow-hidden select-none">
-      {/* Hidden canvas used for video snapshot extraction and 640x480 scale down */}
-      <canvas ref={canvasRef} className="hidden" />
+  const currentStepLabel = STEP_META.find((m) => m.num === step)?.label || "Barkod";
+  const displayRowNumber = draft.editingId ?? nextRowId;
 
-      {/* Hidden file input for desktop / camera permission denied fallback */}
+  return (
+    <div className="min-h-dvh bg-[#eff3f7] text-slate-900 flex flex-col">
+      {/* Hidden File Inputs */}
       <input
-        ref={fileInputRef}
+        ref={barcodeFileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleBarcodeFileSelected}
+      />
+      <input
+        ref={ocrCameraFileRef}
         type="file"
         accept="image/*"
         capture="environment"
         className="hidden"
-        onChange={handleFileUpload}
+        onChange={handleOcrFileSelected}
       />
-
-      {/* Hidden multi-file input for Batch Processing ('Toplu Yükle') */}
       <input
-        ref={batchFileInputRef}
+        ref={ocrGalleryFileRef}
         type="file"
-        multiple
         accept="image/*"
         className="hidden"
-        onChange={handleBatchUpload}
+        onChange={handleOcrFileSelected}
+      />
+      <input
+        ref={productPhotoCamRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={handleProductPhotoSelected}
+      />
+      <input
+        ref={productPhotoGalleryRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleProductPhotoSelected}
       />
 
-      {/* Floating Success Toast Message */}
-      {toastMessage && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl bg-zinc-900/95 border-2 border-amber-400 text-amber-300 font-mono text-sm font-bold shadow-[0_8px_32px_rgba(217,119,6,0.35)] backdrop-blur-md flex items-center gap-2.5 animate-in fade-in slide-in-from-top-4 duration-300">
-          <div className="w-6 h-6 rounded-full bg-amber-400 text-black flex items-center justify-center">
-            <Check className="w-4 h-4 stroke-[3]" />
-          </div>
-          <span>{toastMessage}</span>
+      {/* Floating Toast */}
+      {toast && (
+        <div
+          className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl shadow-lg border text-xs sm:text-sm font-semibold flex items-center gap-2 max-w-[92vw] no-print ${
+            toast.type === "error"
+              ? "bg-red-600 text-white border-red-700"
+              : toast.type === "info"
+                ? "bg-[#1e4b75] text-white border-[#153654]"
+                : "bg-emerald-600 text-white border-emerald-700"
+          }`}
+        >
+          {toast.type === "error" ? (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          )}
+          <span className="truncate">{toast.text}</span>
         </div>
       )}
 
-      {/* =========================================================================
-          LOADING SPINNER OVERLAY: AI Vision Analysis Active
-          ========================================================================= */}
-      {isAiProcessing && (
-        <div className="absolute inset-0 z-50 bg-black/95 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center animate-in fade-in duration-200">
-          {/* Thumbnail background glow */}
-          {capturedImage && (
-            <div className="relative w-48 h-48 rounded-3xl overflow-hidden border-2 border-amber-500/40 mb-8 shadow-[0_0_50px_rgba(217,119,6,0.25)]">
-              <Image
-                src={capturedImage}
-                alt="İşlenen Görüntü"
-                fill
-                sizes="192px"
-                className="object-cover opacity-60 filter blur-[1px]"
-                unoptimized
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
-
-              {/* Scanning Laser Line Effect */}
-              <div className="absolute inset-x-0 h-1 bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_15px_#f59e0b] animate-bounce" />
-
-              <div className="absolute inset-0 flex items-center justify-center">
-                <Loader2 className="w-12 h-12 text-amber-400 animate-spin stroke-[2.5]" />
-              </div>
+      {/* OCR Loading Overlay */}
+      {isOcrLoading && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="bg-white rounded-2xl p-6 shadow-2xl border border-slate-200 flex flex-col items-center gap-3 max-w-xs w-full text-center">
+            <Loader2 className="w-9 h-9 text-[#1e4b75] animate-spin" />
+            <div className="font-bold text-slate-900 text-sm">
+              {ocrMessage || "Görüntü işleniyor..."}
             </div>
-          )}
-
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-300 text-xs font-mono mb-3">
-            <ScanLine className="w-4 h-4 text-amber-400 animate-pulse" />
-            Gemini Flash Vision
-          </div>
-
-          <h2 className="text-xl font-bold font-mono tracking-wide text-zinc-100 mb-2">
-            Etiket ve Barkod Okunuyor...
-          </h2>
-          <p className="text-xs text-zinc-400 max-w-xs leading-relaxed font-mono">
-            Hırdavat ürününün marka, model ve barkod bilgileri yapay zeka tarafından analiz ediliyor.
-          </p>
-        </div>
-      )}
-
-      {/* =========================================================================
-          STATE 1: CAMERA STATE (Full screen environment camera + massive button)
-          ========================================================================= */}
-      {!isBatchView && currentState === "camera" && (
-        <div className="relative w-full h-full flex flex-col justify-between bg-black overflow-hidden">
-          {/* Shutter flash animation effect */}
-          {shutterEffect && (
-            <div className="absolute inset-0 bg-white z-50 pointer-events-none animate-out fade-out duration-150" />
-          )}
-
-          {/* Fullscreen Video Stream */}
-          <div className="absolute inset-0 w-full h-full bg-zinc-950 flex items-center justify-center overflow-hidden">
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              muted
-              className={`w-full h-full object-cover ${
-                facingMode === "user" ? "scale-x-[-1]" : ""
-              }`}
-            />
-
-            {/* Subtle Hardware Viewfinder / Reticle overlay */}
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8">
-              <div className="relative w-full max-w-xs aspect-square border border-white/10 rounded-2xl">
-                {/* Corner reticle accents (Subtle Gold) */}
-                <div className="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-amber-400/90 rounded-tl-lg" />
-                <div className="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-amber-400/90 rounded-tr-lg" />
-                <div className="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-amber-400/90 rounded-bl-lg" />
-                <div className="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-amber-400/90 rounded-br-lg" />
-
-                {/* Center crosshair */}
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center">
-                  <div className="w-4 h-[1px] bg-amber-400/40" />
-                  <div className="h-4 w-[1px] bg-amber-400/40 absolute" />
-                </div>
-
-                <div className="absolute -bottom-8 left-0 right-0 text-center">
-                  <span className="text-[11px] font-mono tracking-widest text-zinc-400 uppercase bg-black/60 px-2.5 py-1 rounded-full border border-zinc-800 backdrop-blur-md">
-                    Ürün Etiketini Hizalayın
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Camera Header (Controls & Branding) */}
-          <header className="relative z-20 flex items-center justify-between px-5 pt-safe pt-4 pb-3 bg-gradient-to-b from-black/90 via-black/50 to-transparent backdrop-blur-xs">
-            <div className="flex items-center gap-2">
-              <div className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_8px_rgba(251,191,36,0.8)]" />
-              <span className="font-mono text-xs font-bold tracking-wider text-zinc-200">
-                STOK<span className="text-amber-400">NET</span>
-              </span>
-              <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-zinc-900/90 border border-zinc-800 text-zinc-400">
-                HIZLI TARAMA
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {/* Torch toggle if available */}
-              {hasTorch && (
-                <button
-                  type="button"
-                  onClick={toggleTorch}
-                  aria-label="Fener Aç/Kapa"
-                  className={`p-3 rounded-full border transition-all active:scale-95 ${
-                    torchOn
-                      ? "bg-amber-400 text-black border-amber-300 shadow-[0_0_15px_rgba(251,191,36,0.5)]"
-                      : "bg-zinc-900/80 text-zinc-300 border-zinc-800 hover:border-zinc-700"
-                  }`}
-                >
-                  {torchOn ? <Zap className="w-5 h-5 fill-current" /> : <ZapOff className="w-5 h-5" />}
-                </button>
-              )}
-
-              {/* Flip camera toggle */}
-              <button
-                type="button"
-                onClick={toggleCameraFacing}
-                aria-label="Kamerayı Döndür"
-                className="p-3 rounded-full bg-zinc-900/80 text-zinc-300 border border-zinc-800 hover:border-zinc-700 active:scale-95 transition-all"
-              >
-                <FlipHorizontal className="w-5 h-5" />
-              </button>
-
-              {/* Fallback image upload trigger */}
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                aria-label="Galeriden Fotoğraf Seç"
-                className="p-3 rounded-full bg-zinc-900/80 text-zinc-300 border border-zinc-800 hover:border-zinc-700 active:scale-95 transition-all"
-              >
-                <ImageIcon className="w-5 h-5" />
-              </button>
-            </div>
-          </header>
-
-          {/* Camera Error / Permission Fallback Card */}
-          {cameraError && (
-            <div className="relative z-30 mx-4 my-auto p-6 rounded-2xl bg-zinc-950/95 border border-red-500/30 text-center shadow-2xl backdrop-blur-md">
-              <AlertCircle className="w-12 h-12 text-amber-500 mx-auto mb-3" />
-              <h3 className="text-lg font-semibold text-white mb-2">Kamera Akışı Başlatılamadı</h3>
-              <p className="text-xs text-zinc-400 mb-6 leading-relaxed">{cameraError}</p>
-              <div className="flex flex-col gap-3">
-                <button
-                  type="button"
-                  onClick={startCamera}
-                  className="w-full py-3.5 px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-medium text-sm transition-colors border border-zinc-700"
-                >
-                  Kamerayı Yeniden Dene
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full py-3.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm transition-all shadow-lg shadow-amber-500/20"
-                >
-                  Cihazdan Fotoğraf Yükle
-                </button>
-                <button
-                  type="button"
-                  onClick={() => batchFileInputRef.current?.click()}
-                  className="w-full py-3.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-300 font-mono font-bold text-sm transition-all border border-amber-400/40 flex items-center justify-center gap-2"
-                >
-                  <Layers className="w-4 h-4" />
-                  Toplu Yükle (Çoklu Fotoğraf)
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Bottom Fixed Action Bar: MASSIVE 'FOTOĞRAF ÇEK' BUTTON + SLEEK 'Toplu Yükle' BUTTON */}
-          <div className="relative z-20 w-full p-5 pb-safe pb-8 bg-gradient-to-t from-black via-black/80 to-transparent">
-            <div className="w-full max-w-md mx-auto flex items-stretch gap-3">
-              <button
-                type="button"
-                onClick={capturePhoto}
-                disabled={isAiProcessing}
-                className="group relative flex-1 h-20 sm:h-22 rounded-3xl bg-zinc-900 border-2 border-amber-400/80 hover:border-amber-400 active:scale-[0.97] transition-all duration-150 flex items-center justify-center gap-3 sm:gap-4 shadow-[0_8px_32px_rgba(217,119,6,0.28)] overflow-hidden cursor-pointer disabled:opacity-50"
-              >
-                {/* Subtle gold ambient glow background */}
-                <div className="absolute inset-0 bg-gradient-to-r from-amber-500/10 via-amber-400/20 to-amber-500/10 group-hover:from-amber-500/20 group-hover:to-amber-500/20 transition-colors" />
-
-                {/* Shutter Button Ring Icon */}
-                <div className="relative flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 border-amber-400 bg-amber-400/20 shadow-inner group-active:scale-90 transition-transform shrink-0">
-                  <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-amber-400 flex items-center justify-center text-black">
-                    <Camera className="w-4 h-4 sm:w-5 sm:h-5 fill-black stroke-black" />
-                  </div>
-                </div>
-
-                {/* Button Text */}
-                <span className="relative text-lg sm:text-2xl font-black tracking-wider text-amber-300 font-mono uppercase drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
-                  FOTOĞRAF ÇEK
-                </span>
-              </button>
-
-              {/* Sleek 'Toplu Yükle' Button */}
-              <button
-                type="button"
-                onClick={() => batchFileInputRef.current?.click()}
-                disabled={isAiProcessing}
-                aria-label="Toplu Yükle"
-                className="group relative shrink-0 w-24 sm:w-28 h-20 sm:h-22 rounded-3xl bg-zinc-900/95 border border-zinc-700/80 hover:border-amber-400/70 active:scale-[0.97] transition-all duration-150 flex flex-col items-center justify-center gap-1.5 shadow-lg cursor-pointer disabled:opacity-50"
-              >
-                <div className="w-9 h-9 rounded-2xl bg-amber-400/10 border border-amber-400/30 flex items-center justify-center text-amber-400 group-hover:bg-amber-400/20 transition-colors">
-                  <Layers className="w-5 h-5" />
-                </div>
-                <span className="text-[10px] sm:text-[11px] font-mono font-bold tracking-wide text-zinc-200 group-hover:text-amber-300 uppercase">
-                  Toplu Yükle
-                </span>
-              </button>
-            </div>
+            <p className="text-xs text-slate-500">
+              Görüntü sıkıştırıldı ve Gemini Vision ile analiz ediliyor.
+            </p>
           </div>
         </div>
       )}
 
-      {/* =========================================================================
-          STATE 2: FORM STATE (Inputs: Marka, Ürün Adı, Barkod, Massive Stok Miktarı + Sheets Save)
-          ========================================================================= */}
-      {!isBatchView && currentState === "form" && (
-        <div className="relative w-full h-full flex flex-col bg-black overflow-y-auto">
-          {/* Header */}
-          <header className="sticky top-0 z-20 flex items-center justify-between px-5 py-4 bg-black/90 backdrop-blur-md border-b border-zinc-900">
-            <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-amber-400" />
-              <span className="font-mono text-sm font-bold tracking-wider text-zinc-100">
-                STOK<span className="text-amber-400">NET</span>
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              {aiDetected && (
-                <div className="flex items-center gap-1.5 text-[10px] font-mono text-amber-400 bg-amber-400/10 px-2.5 py-1 rounded-full border border-amber-400/30">
-                  <Sparkles className="w-3 h-3 text-amber-400" />
-                  AI İle Dolduruldu
-                </div>
-              )}
-              <div className="text-[11px] font-mono tracking-widest text-zinc-400 uppercase bg-zinc-900 px-3 py-1 rounded-full border border-zinc-800">
-                Envanter Girişi
-              </div>
-            </div>
-          </header>
+      {/* QR Modal */}
+      <QrCodeModal open={qrModalOpen} url={appUrl} onClose={() => setQrModalOpen(false)} />
 
-          {/* Form Content */}
-          <form
-            onSubmit={handleSave}
-            className="flex-1 w-full max-w-lg mx-auto flex flex-col justify-between p-5 gap-6"
+      {/* Label Print Modal */}
+      <LabelPrintModal records={printRecords} onClose={() => setPrintRecords([])} />
+
+      {/* =====================================================================
+          TOP NAVY HEADER BAR (Matches reference screenshots)
+          ===================================================================== */}
+      <header className="sticky top-0 z-30 bg-[#1e4b75] text-white shadow-sm safe-top no-print">
+        <div className="max-w-xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
+          {/* Left: User + Status Pill */}
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab("sistem")}
+              className="font-bold text-sm sm:text-base tracking-tight hover:underline cursor-pointer shrink-0"
+            >
+              {activeUser.ad}
+            </button>
+
+            {draft.editingId !== null ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#f5b800] text-slate-900 text-xs font-bold shadow-xs truncate">
+                <Pencil className="w-3 h-3 shrink-0" />
+                Düzenleniyor: #{draft.editingId}
+              </span>
+            ) : (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/15 text-white/95 text-xs font-medium shrink-0">
+                Yeni satır
+              </span>
+            )}
+          </div>
+
+          {/* Center: QR Button */}
+          <button
+            type="button"
+            onClick={() => setQrModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-xs font-semibold active:scale-95 transition-all shrink-0 cursor-pointer"
           >
-            <div className="flex flex-col gap-5">
-              {/* Captured Photo Preview Card */}
-              {capturedImage && (
-                <div className="relative w-full rounded-2xl overflow-hidden bg-zinc-900 border border-zinc-800 shadow-xl group">
-                  <div className="relative w-full h-36 bg-zinc-950 flex items-center justify-center">
-                    <Image
-                      src={capturedImage}
-                      alt="Çekilen Ürün Fotoğrafı"
-                      fill
-                      sizes="(max-width: 768px) 100vw, 512px"
-                      className="object-cover"
-                      priority
-                      unoptimized
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-transparent to-black/40" />
+            <QrCode className="w-3.5 h-3.5" />
+            QR
+          </button>
 
-                    {/* Badge */}
-                    <div className="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-zinc-700/60 text-[10px] font-mono text-zinc-300">
-                      <Sparkles className="w-3 h-3 text-amber-400" />
-                      Görüntü Analiz Edildi
-                    </div>
-
-                    {/* Quick Retake Photo Button on thumbnail */}
-                    <button
-                      type="button"
-                      onClick={handleCancelAndRetake}
-                      disabled={isSaving}
-                      className="absolute bottom-3 right-3 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black text-zinc-200 border border-zinc-700 text-xs font-medium transition-all active:scale-95 disabled:opacity-50"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Yeniden Çek
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* AI Warning / Error notice: Hata Ayrıştırması (Timeout vs Google API / Sunucu Hatası) */}
-              {aiErrorNotice && (
-                <div
-                  className={`p-3.5 rounded-2xl border text-xs flex items-start gap-2.5 animate-in fade-in duration-200 ${
-                    aiErrorType === "timeout"
-                      ? "bg-amber-500/10 border-amber-500/35 text-amber-200"
-                      : "bg-red-500/15 border-red-500/40 text-red-200"
-                  }`}
-                >
-                  <AlertCircle
-                    className={`w-4 h-4 shrink-0 mt-0.5 ${
-                      aiErrorType === "timeout" ? "text-amber-400" : "text-red-400"
-                    }`}
-                  />
-                  <div className="flex-1">
-                    <div
-                      className={`font-mono font-bold mb-0.5 ${
-                        aiErrorType === "timeout" ? "text-amber-300" : "text-red-300"
-                      }`}
-                    >
-                      {aiErrorType === "timeout"
-                        ? "⏱ İstek Zaman Aşımı (15s)"
-                        : "⚠️ Google API / Sunucu Hatası"}
-                    </div>
-                    <div className="font-mono text-[11px] leading-relaxed text-zinc-300">
-                      {aiErrorNotice}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Save Error notice if Sheets API failed */}
-              {saveError && (
-                <div className="p-3.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-xs flex items-center gap-2.5 animate-in fade-in duration-200">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
-                  <span className="font-mono leading-relaxed">{saveError}</span>
-                </div>
-              )}
-
-              {/* Input 1: Marka (text - populated by Gemini AI, editable) */}
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between px-1">
-                  <label
-                    htmlFor="brand"
-                    className="text-xs font-mono font-bold tracking-wider text-zinc-400 uppercase"
-                  >
-                    Marka
-                  </label>
-                  {aiDetected && formData.brand && (
-                    <span className="text-[10px] font-mono text-amber-400/80">
-                      Yapay Zeka Önerisi (Düzenlenebilir)
-                    </span>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    id="brand"
-                    type="text"
-                    value={formData.brand}
-                    disabled={isSaving}
-                    onChange={(e) =>
-                      setFormData((prev) => ({ ...prev, brand: e.target.value }))
-                    }
-                    placeholder="Örn: Bosch, Makita, Kale Kilit..."
-                    autoComplete="off"
-                    className="w-full h-14 px-4 rounded-xl bg-zinc-900/90 border border-zinc-800 focus:border-amber-400 focus:bg-zinc-900 text-zinc-100 placeholder:text-zinc-600 text-base font-medium outline-none transition-all shadow-inner disabled:opacity-60"
-                  />
-                  {formData.brand && !isSaving && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFormData((prev) => ({ ...prev, brand: "" }))
-                      }
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-zinc-500 hover:text-zinc-300 active:scale-90"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Input 2: Ürün Adı (text - populated by Gemini AI, editable) */}
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between px-1">
-                  <label
-                    htmlFor="productName"
-                    className="text-xs font-mono font-bold tracking-wider text-zinc-400 uppercase"
-                  >
-                    Ürün Adı
-                  </label>
-                  {aiDetected && formData.productName && (
-                    <span className="text-[10px] font-mono text-amber-400/80">
-                      Yapay Zeka Önerisi (Düzenlenebilir)
-                    </span>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    id="productName"
-                    type="text"
-                    value={formData.productName}
-                    disabled={isSaving}
-                    onChange={(e) =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        productName: e.target.value,
-                      }))
-                    }
-                    placeholder="Örn: Darbeli Matkap 750W, Çelik Dübel 10mm..."
-                    autoComplete="off"
-                    className="w-full h-14 px-4 rounded-xl bg-zinc-900/90 border border-zinc-800 focus:border-amber-400 focus:bg-zinc-900 text-zinc-100 placeholder:text-zinc-600 text-base font-medium outline-none transition-all shadow-inner disabled:opacity-60"
-                  />
-                  {formData.productName && !isSaving && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFormData((prev) => ({ ...prev, productName: "" }))
-                      }
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-zinc-500 hover:text-zinc-300 active:scale-90"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Input 3: Barkod (İsteğe Bağlı - populated by Gemini AI, editable) */}
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between px-1">
-                  <label
-                    htmlFor="barcode"
-                    className="text-xs font-mono font-bold tracking-wider text-zinc-400 uppercase flex items-center gap-1.5"
-                  >
-                    <Barcode className="w-3.5 h-3.5 text-zinc-400" />
-                    Barkod (İsteğe Bağlı)
-                  </label>
-                  {aiDetected && formData.barcode && (
-                    <span className="text-[10px] font-mono text-amber-400/80">
-                      Yapay Zeka Okudu (Düzenlenebilir)
-                    </span>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    id="barcode"
-                    type="text"
-                    value={formData.barcode}
-                    disabled={isSaving}
-                    onChange={(e) =>
-                      setFormData((prev) => ({
-                        ...prev,
-                        barcode: e.target.value,
-                      }))
-                    }
-                    placeholder="Örn: 8690000000000 (Yoksa boş bırakılabilir)"
-                    autoComplete="off"
-                    className="w-full h-14 px-4 rounded-xl bg-zinc-900/90 border border-zinc-800 focus:border-amber-400 focus:bg-zinc-900 text-zinc-100 placeholder:text-zinc-600 text-base font-mono outline-none transition-all shadow-inner disabled:opacity-60"
-                  />
-                  {formData.barcode && !isSaving && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFormData((prev) => ({ ...prev, barcode: "" }))
-                      }
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-zinc-500 hover:text-zinc-300 active:scale-90"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Input 4: Stok Miktarı (MASSIVE, Auto-focus, Numeric Keypad) */}
-              <div className="flex flex-col gap-2 mt-1">
-                <div className="flex items-center justify-between px-1">
-                  <label
-                    htmlFor="stockQuantity"
-                    className="text-xs font-mono font-bold tracking-wider text-amber-400 uppercase flex items-center gap-1.5"
-                  >
-                    <span className="w-2 h-2 rounded-full bg-amber-400" />
-                    Stok Miktarı (Adet)
-                  </label>
-                  <span className="text-[10px] font-mono text-amber-400/80 uppercase font-semibold">
-                    ★ Manuel Giriş Odaklandı
-                  </span>
-                </div>
-
-                {/* Massive Input Card */}
-                <div className="relative rounded-2xl bg-zinc-900/95 border-2 border-amber-500/70 shadow-[0_0_24px_rgba(217,119,6,0.18)] p-4 flex flex-col items-center justify-center transition-all focus-within:border-amber-400 focus-within:shadow-[0_0_32px_rgba(217,119,6,0.3)]">
-                  {/* Quick increment/decrement buttons flanking the massive number for mobile thumb reach */}
-                  <div className="w-full flex items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() => adjustQuantity(-1)}
-                      className="w-14 h-14 rounded-xl bg-zinc-800/80 hover:bg-zinc-800 border border-zinc-700/60 text-zinc-200 flex items-center justify-center active:scale-90 transition-all cursor-pointer disabled:opacity-50"
-                      aria-label="1 Azalt"
-                    >
-                      <Minus className="w-6 h-6 stroke-[3]" />
-                    </button>
-
-                    <div className="flex-1 flex items-center justify-center">
-                      <input
-                        ref={stockInputRef}
-                        id="stockQuantity"
-                        type="number"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        autoFocus
-                        disabled={isSaving}
-                        value={formData.stockQuantity}
-                        onChange={(e) =>
-                          setFormData((prev) => ({
-                            ...prev,
-                            stockQuantity: e.target.value,
-                          }))
-                        }
-                        placeholder="0"
-                        className="w-full text-center text-6xl sm:text-7xl font-mono font-black text-amber-400 bg-transparent outline-none tracking-tight placeholder:text-zinc-700 select-all disabled:opacity-60"
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() => adjustQuantity(1)}
-                      className="w-14 h-14 rounded-xl bg-zinc-800/80 hover:bg-zinc-800 border border-zinc-700/60 text-amber-400 flex items-center justify-center active:scale-90 transition-all cursor-pointer disabled:opacity-50"
-                      aria-label="1 Artır"
-                    >
-                      <Plus className="w-6 h-6 stroke-[3]" />
-                    </button>
-                  </div>
-
-                  {/* Quick Preset Buttons for rapid counting in hardware stores */}
-                  <div className="w-full grid grid-cols-4 gap-2 mt-3 pt-3 border-t border-zinc-800/80">
-                    {[5, 10, 25, 50].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        disabled={isSaving}
-                        onClick={() => adjustQuantity(preset)}
-                        className="py-1.5 rounded-lg bg-zinc-950/80 hover:bg-zinc-800/80 border border-zinc-800 text-[11px] font-mono text-zinc-400 hover:text-amber-300 active:scale-95 transition-all disabled:opacity-50"
-                      >
-                        +{preset}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Buttons: GIANT 'KAYDET' BUTTON & SECONDARY 'İPTAL / YENİDEN ÇEK' BUTTON */}
-            <div className="flex flex-col gap-3 pt-4 pb-safe">
-              {/* Giant Primary 'KAYDET' Button (Calls saveToSheets, with loading state & double click prevention) */}
-              <button
-                type="submit"
-                disabled={isSaving || isAiProcessing}
-                className="group relative w-full h-16 sm:h-18 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500 text-black font-extrabold text-lg sm:text-xl font-mono tracking-wider shadow-[0_6px_28px_rgba(217,119,6,0.35)] hover:brightness-105 active:scale-[0.98] transition-all flex items-center justify-center gap-3 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {isSaving ? (
-                  <>
-                    <Loader2 className="w-6 h-6 animate-spin text-black stroke-[3]" />
-                    <span>E-TABLOYA KAYDEDİLİYOR...</span>
-                  </>
-                ) : (
-                  <>
-                    <Check className="w-6 h-6 stroke-[3]" />
-                    <span>KAYDET</span>
-                  </>
-                )}
-              </button>
-
-              {/* Secondary 'İPTAL / YENİDEN ÇEK' Button */}
-              <button
-                type="button"
-                onClick={handleCancelAndRetake}
-                disabled={isSaving || isAiProcessing}
-                className="w-full h-14 rounded-xl bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 hover:border-zinc-700 text-zinc-300 font-medium text-sm font-mono tracking-wide active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                <RotateCcw className="w-4 h-4 text-zinc-400" />
-                İPTAL / YENİDEN ÇEK
-              </button>
-            </div>
-          </form>
+          {/* Right: Live Dot + Total / Today Counter */}
+          <div className="flex items-center gap-1.5 text-xs text-white/90 font-medium shrink-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
+            <span className="whitespace-nowrap">
+              Toplam {records.length} · Bugün {todayCount}
+            </span>
+          </div>
         </div>
-      )}
+      </header>
 
-      {/* =========================================================================
-          BATCH PROCESSING VIEW (Toplu İşlem Modülü: Sıralı Kuyruk + 3s Bekleme + Hata Logu)
-          ========================================================================= */}
-      {isBatchView && (
-        <div className="relative w-full h-full flex flex-col bg-black overflow-y-auto">
-          {/* Header */}
-          <header className="sticky top-0 z-20 flex items-center justify-between px-5 py-4 bg-black/95 backdrop-blur-md border-b border-zinc-900">
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleCloseBatchView}
-                aria-label="Kameraya Dön"
-                className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:border-zinc-700 active:scale-95 transition-all"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-              <div className="flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-                <span className="font-mono text-sm font-bold tracking-wider text-zinc-100">
-                  STOK<span className="text-amber-400">NET</span>
-                </span>
-              </div>
-            </div>
+      {/* Active Session Mini Pill Bar */}
+      <div className="max-w-xl w-full mx-auto px-3 pt-2 pb-1 no-print">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/90 border border-[#1e4b75]/25 text-[#1e4b75] text-xs font-medium shadow-2xs">
+          <User className="w-3.5 h-3.5" />
+          <span>
+            {activeUser.ad} #{displayRowNumber}
+            {activeTab === "giris" ? ` · ${currentStepLabel}` : ""}
+          </span>
+        </div>
+      </div>
 
-            <div className="flex items-center gap-1.5 text-[11px] font-mono tracking-wider text-amber-300 uppercase bg-amber-400/10 px-3 py-1 rounded-full border border-amber-400/30">
-              <Layers className="w-3.5 h-3.5 text-amber-400" />
-              Toplu İşlem
-            </div>
-          </header>
+      {/* =====================================================================
+          MAIN CONTENT AREA
+          ===================================================================== */}
+      <main className="flex-1 max-w-xl w-full mx-auto px-3 pt-1 no-print">
+        {/* -------------------------------------------------------------------
+            TAB 1: GİRİŞ (6-Step Stock Entry Wizard)
+            ------------------------------------------------------------------- */}
+        {activeTab === "giris" && (
+          <div className="flex flex-col pb-40">
+            {/* 6-Step Progress Bar */}
+            <nav
+              aria-label="Adımlar"
+              className="grid grid-cols-6 gap-1 mb-3 bg-[#eff3f7] pt-1"
+            >
+              {STEP_META.map((s) => {
+                const isActive = step === s.num;
+                const isDone = step > s.num;
+                return (
+                  <button
+                    key={s.num}
+                    type="button"
+                    onClick={() => setStep(s.num)}
+                    className={`flex flex-col items-center pb-1.5 border-b-[3px] transition-all cursor-pointer ${
+                      isActive
+                        ? "border-[#1e4b75] text-[#1e4b75] font-bold"
+                        : isDone
+                          ? "border-emerald-600 text-emerald-700 font-semibold"
+                          : "border-slate-300/80 text-slate-500 font-medium"
+                    }`}
+                  >
+                    <span className="text-xs leading-tight">{s.num}</span>
+                    <span className="text-[11px] leading-tight truncate max-w-full">
+                      {s.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
 
-          <div className="flex-1 w-full max-w-lg mx-auto flex flex-col p-5 gap-5">
-            {/* Progress Card ('İşleniyor: X / Y') */}
-            <div className="rounded-2xl bg-zinc-900/95 border border-zinc-800 p-4 shadow-xl flex flex-col gap-3.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  {isBatchProcessing ? (
-                    <Loader2 className="w-5 h-5 text-amber-400 animate-spin stroke-[2.5]" />
-                  ) : (
-                    <CheckCircle2 className="w-5 h-5 text-amber-400" />
-                  )}
-                  <span className="font-mono text-base sm:text-lg font-extrabold text-zinc-100">
-                    {isBatchProcessing
-                      ? `İşleniyor: ${batchProgress.current} / ${batchProgress.total}`
-                      : `Tamamlandı: ${batchProgress.current} / ${batchProgress.total}`}
-                  </span>
+            {/* STEP 1: BARKOD */}
+            {step === 1 && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
+                <h1 className="text-lg font-bold text-[#1e4b75]">1. Barkod</h1>
+
+                <LiveCameraBox
+                  ref={barcodeCamRef}
+                  mode="barcode"
+                  active={activeTab === "giris" && step === 1}
+                  onBarcodeDetected={handleBarcodeDetected}
+                />
+
+                <p className="text-xs text-slate-500">Barkodu kameraya gösterin...</p>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Barkod numarası
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={draft.barkod}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          barkod: e.target.value,
+                          barkodTipi: "okunan",
+                        }))
+                      }
+                      placeholder="Okunan / elle girilen barkod"
+                      className="flex-1 h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => barcodeCamRef.current?.flipCamera()}
+                      aria-label="Kamerayı çevir"
+                      className="w-12 h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-[#1e4b75] active:scale-95 transition-all cursor-pointer shrink-0"
+                    >
+                      <RefreshCw className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
 
-                {isBatchProcessing && (
+                <button
+                  type="button"
+                  onClick={handleBarcodePhotoCapture}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <Camera className="w-4 h-4 text-[#1e4b75]" />
+                  Kamerayla Fotoğraf Çek
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      batchCancelRef.current = true;
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 font-mono text-xs font-bold active:scale-95 transition-all"
+                    onClick={() => barcodeFileRef.current?.click()}
+                    className="h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
                   >
-                    Durdur
+                    <ImageIcon className="w-4 h-4 text-emerald-600" />
+                    Galeriden Seç
                   </button>
-                )}
-              </div>
 
-              {/* Progress Bar */}
-              <div className="w-full h-2.5 rounded-full bg-zinc-950 border border-zinc-800 overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-300 transition-all duration-300"
-                  style={{
-                    width: `${
-                      batchProgress.total > 0
-                        ? Math.round((batchProgress.current / batchProgress.total) * 100)
-                        : 0
-                    }%`,
+                  <button
+                    type="button"
+                    onClick={handleGenerateSystemBarcode}
+                    className="h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
+                  >
+                    <Tag className="w-4 h-4 text-amber-500" />
+                    Barkod Yok → Üret
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!draft.barkod.trim()) {
+                      handleGenerateSystemBarcode();
+                    }
+                    setStep(2);
                   }}
-                />
+                  className="w-full h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                  BARKOD olarak etiketle
+                </button>
               </div>
+            )}
 
-              {/* Status Counters & Cooldown */}
-              <div className="flex items-center justify-between text-xs font-mono">
-                <div className="flex items-center gap-3">
-                  <span className="text-emerald-400 font-bold">
-                    ✓ Kaydedildi: {batchItems.filter((i) => i.saved).length}
-                  </span>
-                  <span className="text-amber-300/90 font-bold">
-                    ↻ Tekrar: {batchErrorLogs.length}
-                  </span>
+            {/* STEP 2: MARKA & ÜRÜN ADI */}
+            {step === 2 && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
+                <div>
+                  <h1 className="text-lg font-bold text-[#1e4b75]">2. Marka & Ürün Adı</h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Barkod:{" "}
+                    {draft.barkod ? (
+                      <span className="font-mono font-semibold text-slate-700">
+                        {draft.barkod}
+                        {draft.barkodTipi === "sistem" ? " (sistem)" : ""}
+                      </span>
+                    ) : (
+                      "— (sistem atayacak)"
+                    )}
+                  </p>
                 </div>
 
-                {batchWaitingCooldown && (
-                  <div className="flex items-center gap-1.5 text-amber-300 animate-pulse">
-                    <Clock className="w-3.5 h-3.5" />
-                    <span>Bekleniyor...</span>
+                <LiveCameraBox
+                  ref={ocrCamRef}
+                  mode="ocr"
+                  active={activeTab === "giris" && step === 2}
+                />
+
+                <p className="text-xs text-slate-500">
+                  Ürünün ismini / etiketini kadraja alıp &apos;Fotoğraf Çek&apos;e basın...
+                </p>
+
+                <button
+                  type="button"
+                  onClick={handleOcrLiveCapture}
+                  className="w-full h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <Camera className="w-4 h-4" />
+                  Fotoğraf Çek & Yazıları Oku (OCR)
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => ocrCameraFileRef.current?.click()}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <Smartphone className="w-4 h-4 text-[#1e4b75]" />
+                  Kamera Uygulaması (HD)
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => ocrGalleryFileRef.current?.click()}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4 text-emerald-600" />
+                  Galeriden Seç
+                </button>
+
+                <div className="rounded-xl bg-[#f1f5f9] px-3 py-2.5 text-xs text-slate-600 leading-relaxed">
+                  Bilgiler doğruysa <strong>İleri</strong>, yanlışsa düzeltin veya etiketi tekrar
+                  çekin.
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Marka</label>
+                  <input
+                    type="text"
+                    value={draft.marka}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, marka: e.target.value }))}
+                    placeholder="Örn: Bosch, Novifan, Minisan..."
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Ürün adı
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={draft.urunAdi}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, urunAdi: e.target.value }))}
+                    placeholder="Örn: 400 mm monofaze aspiratör"
+                    className="w-full p-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15 resize-y"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Ölçü / Ebat / Miktar
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.olcu}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, olcu: e.target.value }))}
+                    placeholder="ör. 8x120 mm, 500 ml"
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                  />
+                </div>
+
+                {/* Product Photo Preview if attached */}
+                {draft.fotograf && (
+                  <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-slate-300">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={draft.fotograf}
+                      alt="Ürün fotoğrafı"
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setDraft((prev) => ({ ...prev, fotograf: "" }))}
+                      aria-label="Fotoğrafı kaldır"
+                      className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/75 text-white flex items-center justify-center"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 )}
-              </div>
 
-              {/* Live Status Banner (Displays exact retry status on 503/errors) */}
-              {batchStatusText && (
-                <div
-                  className={`px-3 py-2 rounded-xl border font-mono text-xs leading-relaxed ${
-                    batchStatusText.includes("yoğun")
-                      ? "bg-amber-500/15 border-amber-500/40 text-amber-300 font-bold"
-                      : "bg-zinc-950/90 border-zinc-800 text-zinc-200"
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => productPhotoCamRef.current?.click()}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                 >
-                  {batchStatusText}
-                </div>
-              )}
+                  <Camera className="w-4 h-4 text-slate-600" />
+                  Ürün Fotoğrafı Çek
+                </button>
 
-              {/* Current Processing Thumbnail */}
-              {isBatchProcessing && batchCurrentImage && (
-                <div className="flex items-center gap-3 pt-2 border-t border-zinc-800/80">
-                  <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-amber-400/40 shrink-0">
-                    <Image
-                      src={batchCurrentImage}
-                      alt="İşlenen ürün"
-                      fill
-                      sizes="48px"
-                      className="object-cover"
-                      unoptimized
-                    />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[11px] font-mono text-amber-300 font-semibold truncate">
-                      {batchStatusText || "Etiket ve barkod okunuyor..."}
-                    </div>
-                    <div className="text-[10px] font-mono text-zinc-500">
-                      640x480 sıkıştırma aktif • İnatçı tekrar (while) kuyruğu
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => productPhotoGalleryRef.current?.click()}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4 text-emerald-600" />
+                  Fotoğrafı Galeriden Seç
+                </button>
+              </div>
+            )}
 
-            {/* Retry Log Box (Fault Tolerance - Never Skip) */}
-            {batchErrorLogs.length > 0 && (
-              <div className="rounded-2xl bg-amber-950/20 border border-amber-500/30 p-3.5 flex flex-col gap-2">
-                <div className="flex items-center gap-2 text-xs font-mono font-bold text-amber-300">
-                  <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span>Tekrar Deneme Logu ({batchErrorLogs.length})</span>
+            {/* STEP 3: STOK ADEDİ */}
+            {step === 3 && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-4">
+                <div>
+                  <h1 className="text-lg font-bold text-[#1e4b75]">3. Stok Adedi</h1>
+                  {(draft.marka || draft.urunAdi) && (
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {draft.marka} {draft.urunAdi}
+                    </p>
+                  )}
                 </div>
-                <div className="max-h-28 overflow-y-auto flex flex-col gap-1 pr-1">
-                  {batchErrorLogs.map((log, i) => (
-                    <div
-                      key={i}
-                      className="text-[11px] font-mono text-amber-200/85 bg-black/40 px-2.5 py-1.5 rounded-lg border border-amber-500/15"
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((prev) => ({ ...prev, stok: Math.max(0, prev.stok - 1) }))
+                    }
+                    aria-label="Azalt"
+                    className="w-16 h-16 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-800 active:scale-95 transition-all cursor-pointer shrink-0"
+                  >
+                    <Minus className="w-6 h-6" />
+                  </button>
+
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={draft.stok}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      setDraft((prev) => ({
+                        ...prev,
+                        stok: isNaN(val) ? 0 : Math.max(0, val),
+                      }));
+                    }}
+                    className="flex-1 min-w-0 h-16 rounded-2xl border-2 border-[#1e4b75] bg-white text-center text-3xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1e4b75]/20"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setDraft((prev) => ({ ...prev, stok: prev.stok + 1 }))}
+                    aria-label="Artır"
+                    className="w-16 h-16 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-800 active:scale-95 transition-all cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-6 h-6" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {[5, 10, 20, 50, 100].map((inc) => (
+                    <button
+                      key={inc}
+                      type="button"
+                      onClick={() => setDraft((prev) => ({ ...prev, stok: prev.stok + inc }))}
+                      className="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
                     >
-                      {log}
+                      +{inc}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setDraft((prev) => ({ ...prev, stok: 0 }))}
+                    className="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
+                  >
+                    Sıfırla
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 4: KATEGORİ & ÜRÜN GRUBU */}
+            {step === 4 && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-4">
+                <h1 className="text-lg font-bold text-[#1e4b75]">4. Kategori & Ürün Grubu</h1>
+
+                <div className="flex flex-col gap-2">
+                  <label className="text-xs font-semibold text-slate-600">Kategori</label>
+                  <div className="flex flex-wrap gap-2">
+                    {categories.map((cat) => {
+                      const selected = draft.kategori === cat.ad;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              kategori: selected ? "" : cat.ad,
+                              urunGrubu: "",
+                            }))
+                          }
+                          className={`px-4 py-2 rounded-full border text-sm font-medium transition-all active:scale-95 cursor-pointer ${
+                            selected
+                              ? "bg-[#1e4b75] border-[#1e4b75] text-white shadow-xs"
+                              : "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
+                          }`}
+                        >
+                          {cat.ad}
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={handleAddCategory}
+                      className="px-4 py-2 rounded-full border border-dashed border-slate-400 bg-white hover:bg-slate-50 text-[#1e4b75] text-sm font-medium inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" /> Yeni kategori
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2 pt-1">
+                  <label className="text-xs font-semibold text-slate-600">Ürün grubu</label>
+                  {!selectedCategoryObj ? (
+                    <p className="text-sm text-slate-400">Önce kategori seçin</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedCategoryObj.gruplar.map((grp) => {
+                        const selected = draft.urunGrubu === grp;
+                        return (
+                          <button
+                            key={grp}
+                            type="button"
+                            onClick={() =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                urunGrubu: selected ? "" : grp,
+                              }))
+                            }
+                            className={`px-3.5 py-1.5 rounded-full border text-sm font-medium transition-all active:scale-95 cursor-pointer ${
+                              selected
+                                ? "bg-emerald-600 border-emerald-600 text-white"
+                                : "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
+                            }`}
+                          >
+                            {grp}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => handleAddGroupToCategory(selectedCategoryObj.id)}
+                        className="px-3.5 py-1.5 rounded-full border border-dashed border-slate-400 bg-white hover:bg-slate-50 text-[#1e4b75] text-sm font-medium inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" /> Yeni grup
+                      </button>
                     </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* STEP 5: FİYATLAR */}
+            {step === 5 && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3.5">
+                <h1 className="text-lg font-bold text-[#1e4b75]">5. Fiyatlar</h1>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Alış fiyatı (₺)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={draft.alisFiyati}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, alisFiyati: e.target.value }))
+                    }
+                    placeholder="0,00"
+                    className="w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Satış fiyatı (₺)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={draft.satisFiyati}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, satisFiyati: e.target.value }))
+                    }
+                    placeholder="0,00"
+                    className="w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                  />
+                </div>
+
+                {/* Live Margin Preview */}
+                {(() => {
+                  const buy = parsePrice(draft.alisFiyati);
+                  const sell = parsePrice(draft.satisFiyati);
+                  if (buy !== null && sell !== null && buy > 0) {
+                    const profit = sell - buy;
+                    const pct = Math.round((profit / buy) * 100);
+                    return (
+                      <div className="rounded-xl bg-[#f1f5f9] px-3 py-2 text-xs text-slate-700 flex items-center justify-between">
+                        <span>Tahmini Kâr:</span>
+                        <strong className={profit >= 0 ? "text-emerald-700" : "text-red-600"}>
+                          {formatPrice(profit)} (%{pct})
+                        </strong>
+                      </div>
+                    );
+                  }
+                  return <div className="h-3 rounded-full bg-slate-100" />;
+                })()}
+              </div>
+            )}
+
+            {/* STEP 6: SON KONTROL */}
+            {step === 6 && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
+                <h1 className="text-lg font-bold text-[#1e4b75]">6. Son Kontrol</h1>
+
+                {draft.editingId !== null && (
+                  <div className="rounded-xl bg-[#fef7e0] border border-[#f5dfa0] px-3.5 py-2.5 flex items-center justify-between gap-2 text-sm text-amber-900">
+                    <span>Satır #{draft.editingId} düzenleniyor.</span>
+                    <button
+                      type="button"
+                      onClick={handleCancelEdit}
+                      className="px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer"
+                    >
+                      Vazgeç
+                    </button>
+                  </div>
+                )}
+
+                <p className="text-xs text-slate-500">Düzeltmek için satıra dokunun.</p>
+
+                <div className="divide-y divide-slate-100">
+                  {[
+                    {
+                      label: "Barkod",
+                      value: draft.barkod
+                        ? `${draft.barkod}${draft.barkodTipi === "sistem" ? " (sistem)" : ""}`
+                        : "Kaydedince sistem atayacak",
+                      isEmpty: !draft.barkod,
+                      targetStep: 1 as WizardStep,
+                    },
+                    {
+                      label: "Marka",
+                      value: draft.marka || "boş",
+                      isEmpty: !draft.marka,
+                      targetStep: 2 as WizardStep,
+                    },
+                    {
+                      label: "Ürün adı",
+                      value: draft.urunAdi || "boş",
+                      isEmpty: !draft.urunAdi,
+                      targetStep: 2 as WizardStep,
+                    },
+                    {
+                      label: "Ölçü",
+                      value: draft.olcu || "boş",
+                      isEmpty: !draft.olcu,
+                      targetStep: 2 as WizardStep,
+                    },
+                    {
+                      label: "Stok",
+                      value: String(draft.stok),
+                      isEmpty: false,
+                      targetStep: 3 as WizardStep,
+                    },
+                    {
+                      label: "Kategori",
+                      value: draft.kategori || "boş",
+                      isEmpty: !draft.kategori,
+                      targetStep: 4 as WizardStep,
+                    },
+                    {
+                      label: "Ürün grubu",
+                      value: draft.urunGrubu || "boş",
+                      isEmpty: !draft.urunGrubu,
+                      targetStep: 4 as WizardStep,
+                    },
+                    {
+                      label: "Alış fiyatı",
+                      value:
+                        parsePrice(draft.alisFiyati) !== null
+                          ? formatPrice(parsePrice(draft.alisFiyati))
+                          : "boş",
+                      isEmpty: parsePrice(draft.alisFiyati) === null,
+                      targetStep: 5 as WizardStep,
+                    },
+                    {
+                      label: "Satış fiyatı",
+                      value:
+                        parsePrice(draft.satisFiyati) !== null
+                          ? formatPrice(parsePrice(draft.satisFiyati))
+                          : "boş",
+                      isEmpty: parsePrice(draft.satisFiyati) === null,
+                      targetStep: 5 as WizardStep,
+                    },
+                    {
+                      label: "Fotoğraf",
+                      value: draft.fotograf ? "Eklendi ✓" : "boş",
+                      isEmpty: !draft.fotograf,
+                      targetStep: 2 as WizardStep,
+                    },
+                  ].map((row) => (
+                    <button
+                      key={row.label}
+                      type="button"
+                      onClick={() => setStep(row.targetStep)}
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 rounded-lg px-1 transition-colors cursor-pointer"
+                    >
+                      <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                        {row.label}
+                      </span>
+                      <span
+                        className={`flex-1 text-sm leading-snug ${
+                          row.isEmpty ? "italic text-slate-400" : "text-slate-900 font-medium"
+                        }`}
+                      >
+                        {row.value}
+                      </span>
+                      <Pencil className="w-4 h-4 text-amber-500 shrink-0" />
+                    </button>
                   ))}
                 </div>
               </div>
             )}
+          </div>
+        )}
 
-            {/* Processed Items List */}
-            <div className="flex flex-col gap-3">
-              {batchItems.map((item, idx) => (
-                <div
-                  key={item.id}
-                  className={`rounded-2xl border p-3.5 transition-all ${
-                    item.status === "error"
-                      ? "bg-zinc-950/80 border-red-500/25 opacity-80"
-                      : item.saved
-                        ? "bg-zinc-900/60 border-emerald-500/40"
-                        : "bg-zinc-900/95 border-zinc-800"
-                  }`}
+        {/* -------------------------------------------------------------------
+            TAB 2: KAYITLAR
+            ------------------------------------------------------------------- */}
+        {activeTab === "kayitlar" && (
+          <RecordsTab
+            records={records}
+            onExportExcel={handleExportExcel}
+            onPrintLabels={(items) => setPrintRecords(items)}
+            onEditRecord={handleEditRecord}
+            onDeleteRecord={handleDeleteRecord}
+          />
+        )}
+
+        {/* -------------------------------------------------------------------
+            TAB 3: SİSTEM
+            ------------------------------------------------------------------- */}
+        {activeTab === "sistem" && (
+          <SystemTab
+            appUrl={appUrl}
+            totalCount={records.length}
+            todayCount={todayCount}
+            hasDraft={hasDraft}
+            settings={settings}
+            sheetsConfig={sheetsConfig}
+            users={users}
+            activeUser={activeUser}
+            categories={categories}
+            auditLogs={auditLogs}
+            isSyncingSheets={isSyncingSheets}
+            onExportExcel={() => handleExportExcel()}
+            onSaveAndSyncSettings={handleSaveAndSyncSettings}
+            onAddUser={handleAddUser}
+            onChangeUserPin={handleChangeUserPin}
+            onToggleUserActive={handleToggleUserActive}
+            onSwitchUser={handleSwitchUser}
+            onAddCategory={handleAddCategory}
+            onRenameCategory={handleRenameCategory}
+            onAddGroup={handleAddGroupToCategory}
+            onRenameGroup={handleRenameGroup}
+          />
+        )}
+      </main>
+
+      {/* =====================================================================
+          FIXED WIZARD ACTION BAR (Only visible on Giriş tab, above bottom nav)
+          ===================================================================== */}
+      {activeTab === "giris" && (
+        <div className="fixed bottom-[62px] left-0 right-0 z-20 bg-[#eff3f7]/95 backdrop-blur-sm border-t border-slate-200/80 px-3 py-2.5 no-print">
+          <div className="max-w-xl mx-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={goPrevStep}
+              disabled={step === 1}
+              className="h-12 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              Geri
+            </button>
+
+            {step < 6 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={goNextStep}
+                  className="h-12 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
                 >
-                  {item.status === "error" ? (
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <XCircle className="w-5 h-5 text-red-400 shrink-0" />
-                        <div className="min-w-0">
-                          <div className="text-xs font-mono font-bold text-zinc-200 truncate">
-                            #{idx + 1} • {item.fileName}
-                          </div>
-                          <div className="text-[11px] font-mono text-red-300 truncate">
-                            Es Geçildi: {item.errorMessage}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-3">
-                      <div className="flex items-center gap-3">
-                        {item.thumbnail && (
-                          <div className="relative w-14 h-14 rounded-xl overflow-hidden border border-zinc-700 shrink-0">
-                            <Image
-                              src={item.thumbnail}
-                              alt={item.fileName}
-                              fill
-                              sizes="56px"
-                              className="object-cover"
-                              unoptimized
-                            />
-                          </div>
-                        )}
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-mono text-zinc-400 truncate">
-                              #{idx + 1} • {item.fileName}
-                            </span>
-                            {item.saved ? (
-                              <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/30 shrink-0">
-                                Kaydedildi ✓
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleSaveBatchItem(item.id)}
-                                disabled={isBatchSavingAll}
-                                className="text-[10px] font-mono font-bold text-amber-300 bg-amber-400/10 hover:bg-amber-400/20 px-2.5 py-1 rounded-lg border border-amber-400/30 active:scale-95 transition-all shrink-0 disabled:opacity-50"
-                              >
-                                Kaydet
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
+                  Geç
+                  <FastForward className="w-4 h-4" />
+                </button>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          value={item.marka}
-                          disabled={item.saved || isBatchSavingAll}
-                          onChange={(e) => updateBatchItem(item.id, "marka", e.target.value)}
-                          placeholder="Marka"
-                          className="h-10 px-3 rounded-xl bg-zinc-950 border border-zinc-800 focus:border-amber-400 text-zinc-100 text-xs font-medium outline-none disabled:opacity-60"
-                        />
-                        <input
-                          type="text"
-                          value={item.urunAdi}
-                          disabled={item.saved || isBatchSavingAll}
-                          onChange={(e) => updateBatchItem(item.id, "urunAdi", e.target.value)}
-                          placeholder="Ürün Adı"
-                          className="h-10 px-3 rounded-xl bg-zinc-950 border border-zinc-800 focus:border-amber-400 text-zinc-100 text-xs font-medium outline-none disabled:opacity-60"
-                        />
-                        <input
-                          type="text"
-                          value={item.barkod}
-                          disabled={item.saved || isBatchSavingAll}
-                          onChange={(e) => updateBatchItem(item.id, "barkod", e.target.value)}
-                          placeholder="Barkod (İsteğe Bağlı)"
-                          className="h-10 px-3 rounded-xl bg-zinc-950 border border-zinc-800 focus:border-amber-400 text-zinc-100 text-xs font-mono outline-none disabled:opacity-60"
-                        />
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-mono font-bold text-amber-400 uppercase shrink-0">
-                            Stok:
-                          </span>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            value={item.stok}
-                            disabled={item.saved || isBatchSavingAll}
-                            onChange={(e) => updateBatchItem(item.id, "stok", e.target.value)}
-                            placeholder="1"
-                            className="w-full h-10 px-3 rounded-xl bg-zinc-950 border border-amber-500/50 focus:border-amber-400 text-amber-400 text-sm font-mono font-bold outline-none disabled:opacity-60"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Bottom Actions for Batch View */}
-            {!isBatchProcessing && (
-              <div className="flex flex-col gap-3 pt-2 pb-safe pb-6">
-                {batchItems.some((item) => item.status === "success" && !item.saved) && (
-                  <button
-                    type="button"
-                    onClick={handleSaveAllBatchItems}
-                    disabled={isBatchSavingAll}
-                    className="w-full h-16 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500 text-black font-extrabold text-base sm:text-lg font-mono tracking-wider shadow-[0_6px_28px_rgba(217,119,6,0.35)] hover:brightness-105 active:scale-[0.98] transition-all flex items-center justify-center gap-3 cursor-pointer disabled:opacity-50"
-                  >
-                    {isBatchSavingAll ? (
-                      <>
-                        <Loader2 className="w-5 h-5 animate-spin text-black stroke-[3]" />
-                        <span>E-TABLOYA KAYDEDİLİYOR...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Check className="w-5 h-5 stroke-[3]" />
-                        <span>
-                          TÜMÜNÜ E-TABLOYA KAYDET (
-                          {batchItems.filter((i) => i.status === "success" && !i.saved).length})
-                        </span>
-                      </>
-                    )}
-                  </button>
+                <button
+                  type="button"
+                  onClick={goNextStep}
+                  className="flex-1 h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer shadow-xs"
+                >
+                  İleri
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSaveRecord}
+                disabled={isSavingRecord}
+                className="flex-1 h-12 rounded-xl bg-[#1f8f45] hover:bg-[#187638] text-white text-sm font-bold inline-flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer shadow-xs disabled:opacity-60"
+              >
+                {isSavingRecord ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Check className="w-5 h-5 stroke-[2.5]" />
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => batchFileInputRef.current?.click()}
-                  disabled={isBatchSavingAll}
-                  className="w-full h-14 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-400/40 text-amber-300 font-bold text-sm font-mono tracking-wide active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  <Layers className="w-4 h-4" />
-                  YENİ TOPLU YÜKLEME YAP
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleCloseBatchView}
-                  disabled={isBatchSavingAll}
-                  className="w-full h-14 rounded-xl bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 text-zinc-300 font-medium text-sm font-mono tracking-wide active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  <RotateCcw className="w-4 h-4 text-zinc-400" />
-                  KAMERAYA DÖN
-                </button>
-              </div>
+                KAYDET
+              </button>
             )}
           </div>
         </div>
       )}
-    </main>
+
+      {/* =====================================================================
+          BOTTOM FIXED 3-TAB NAVIGATION BAR (Giriş | Kayıtlar | Sistem)
+          ===================================================================== */}
+      <footer className="fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 safe-bottom no-print">
+        <div className="max-w-xl mx-auto grid grid-cols-3 h-[62px]">
+          <button
+            type="button"
+            onClick={() => setActiveTab("giris")}
+            className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === "giris"
+                ? "bg-[#e8f0f8] text-[#1e4b75]"
+                : "text-slate-500 hover:bg-slate-50"
+            }`}
+          >
+            <Camera className="w-5 h-5" />
+            <span>Giriş</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("kayitlar")}
+            className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === "kayitlar"
+                ? "bg-[#e8f0f8] text-[#1e4b75]"
+                : "text-slate-500 hover:bg-slate-50"
+            }`}
+          >
+            <ClipboardList className="w-5 h-5" />
+            <span>Kayıtlar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("sistem")}
+            className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === "sistem"
+                ? "bg-[#e8f0f8] text-[#1e4b75]"
+                : "text-slate-500 hover:bg-slate-50"
+            }`}
+          >
+            <Settings className="w-5 h-5" />
+            <span>Sistem</span>
+          </button>
+        </div>
+      </footer>
+    </div>
   );
 }

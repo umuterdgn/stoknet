@@ -1,20 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  --background: #000000;
-  --foreground: #f4f4f5;
+  --background: #eff3f7;
+  --foreground: #0f172a;
 }
 
 body {
-  background: #000000;
-  color: #f4f4f5;
+  background: #eff3f7;
+  color: #0f172a;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-tap-highlight-color: transparent;
-  user-select: none;
   overscroll-behavior-y: none;
 }
 
-/* Remove up/down spinners on number inputs for clean massive display */
+/* Remove number input spinners */
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
   -webkit-appearance: none;
@@ -24,10 +23,20 @@ input[type="number"] {
   -moz-appearance: textfield;
 }
 
-/* Safe area support for iOS and Android notch/gesture bars */
+/* Safe area padding */
 .safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom, 1rem);
+  padding-bottom: env(safe-area-inset-bottom, 0.5rem);
 }
 .safe-top {
-  padding-top: env(safe-area-inset-top, 0.75rem);
+  padding-top: env(safe-area-inset-top, 0rem);
+}
+
+/* Print styles for Etiket & Etiket PDF */
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
 }
