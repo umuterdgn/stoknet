@@ -43,6 +43,8 @@ import {
 import {
   SAAS_DB_KEY,
   createNewTenant,
+  deleteTenantIsolatedDb,
+  getTenantDbKey,
   loadSaasDb,
   makeGlobalLog,
   saveSaasDb,
@@ -342,6 +344,7 @@ export default function SuperAdminPage() {
       `"${tenant.ad}" firması ve tüm ${tenant.records.length} ürün kaydı kalıcı olarak silinsin mi?`
     );
     if (!ok) return;
+    deleteTenantIsolatedDb(tenant.id);
     commitDb(
       (prev) => ({
         ...prev,
@@ -351,7 +354,7 @@ export default function SuperAdminPage() {
         tenantId: tenant.id,
         tenantAd: tenant.ad,
         islem: "firma_sil",
-        detay: `${tenant.records.length} ürün ile birlikte silindi`,
+        detay: `${tenant.records.length} ürün ve izole DB silindi`,
       }
     );
     if (selectedTenantId === tenant.id) setSelectedTenantId(null);
@@ -965,8 +968,22 @@ export default function SuperAdminPage() {
                     <div>
                       <h2 className="text-lg font-bold text-[#1e4b75]">{selectedTenant.ad}</h2>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Slug: <code className="font-mono">/?tenant={selectedTenant.slug}</code> ·
-                        Kayıt: {selectedTenant.olusturmaTarihi}
+                        Firma Kodu:{" "}
+                        <code className="font-mono font-bold text-[#1e4b75]">
+                          {selectedTenant.slug}
+                        </code>{" "}
+                        · İzole DB:{" "}
+                        <code className="font-mono text-slate-600">
+                          {getTenantDbKey(selectedTenant.id)}
+                        </code>
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Müşteri Girişi:{" "}
+                        <strong className="font-mono">
+                          {selectedTenant.users[0]?.ad || "admin"} /{" "}
+                          {selectedTenant.users[0]?.pin || "1234"}
+                        </strong>{" "}
+                        · Kayıt: {selectedTenant.olusturmaTarihi}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">

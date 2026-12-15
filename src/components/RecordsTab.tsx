@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Download, Tag, Pencil, Trash2, Search } from "lucide-react";
+import React, { useMemo, useRef, useState } from "react";
+import { Download, Upload, Tag, Pencil, Trash2, Search } from "lucide-react";
 import type { ProductRecord } from "@/types/inventory";
 import { formatPrice } from "@/lib/barcode-utils";
 
 interface RecordsTabProps {
   records: ProductRecord[];
   onExportExcel: (filtered: ProductRecord[]) => void;
+  onImportExcel: (file: File) => void;
   onPrintLabels: (items: ProductRecord[]) => void;
   onEditRecord: (record: ProductRecord) => void;
   onDeleteRecord: (record: ProductRecord) => void;
@@ -16,11 +17,13 @@ interface RecordsTabProps {
 export function RecordsTab({
   records,
   onExportExcel,
+  onImportExcel,
   onPrintLabels,
   onEditRecord,
   onDeleteRecord,
 }: RecordsTabProps) {
   const [query, setQuery] = useState("");
+  const excelInputRef = useRef<HTMLInputElement | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLocaleLowerCase("tr-TR");
@@ -36,9 +39,21 @@ export function RecordsTab({
 
   return (
     <div className="flex flex-col gap-3 pb-24">
+      <input
+        ref={excelInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) onImportExcel(f);
+        }}
+      />
+
       {/* Top Search & Action Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3 flex items-center gap-2">
-        <div className="relative flex-1 min-w-0">
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3 flex flex-col gap-2">
+        <div className="relative w-full">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
@@ -49,24 +64,35 @@ export function RecordsTab({
           />
         </div>
 
-        <button
-          type="button"
-          onClick={() => onExportExcel(filtered)}
-          className="h-11 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-all cursor-pointer"
-        >
-          <Download className="w-4 h-4 text-emerald-700" />
-          Excel
-        </button>
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => excelInputRef.current?.click()}
+            className="h-10 px-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5 text-[#1e4b75]" />
+            Excel Yükle
+          </button>
 
-        <button
-          type="button"
-          onClick={() => onPrintLabels(filtered)}
-          disabled={filtered.length === 0}
-          className="h-11 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-all cursor-pointer disabled:opacity-45"
-        >
-          <Tag className="w-4 h-4 text-amber-500" />
-          Etiket PDF
-        </button>
+          <button
+            type="button"
+            onClick={() => onExportExcel(filtered)}
+            className="h-10 px-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-emerald-700" />
+            Excel İndir
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onPrintLabels(filtered)}
+            disabled={filtered.length === 0}
+            className="h-10 px-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer disabled:opacity-45"
+          >
+            <Tag className="w-3.5 h-3.5 text-amber-500" />
+            Etiket PDF
+          </button>
+        </div>
       </div>
 
       {/* Empty State */}

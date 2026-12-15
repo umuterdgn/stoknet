@@ -14,6 +14,7 @@ export interface SaveToSheetsResponse {
 export interface SheetsConfigStatus {
   hasServiceAccount: boolean;
   defaultSheetId: string;
+  serviceEmail: string;
   serviceEmailMasked: string;
 }
 
@@ -54,6 +55,7 @@ export async function checkSheetsConfig(): Promise<SheetsConfigStatus> {
   return {
     hasServiceAccount: Boolean(email && key),
     defaultSheetId,
+    serviceEmail: email,
     serviceEmailMasked: masked,
   };
 }

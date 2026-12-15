@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   FileSpreadsheet,
   Cloud,
@@ -9,6 +9,11 @@ import {
   Loader2,
   CheckCircle2,
   UserCheck,
+  Database,
+  Copy,
+  Check,
+  Upload,
+  LogOut,
 } from "lucide-react";
 import type {
   AuditLogItem,
@@ -21,6 +26,9 @@ import type { SheetsConfigStatus } from "@/actions/save-to-sheets";
 import { QrCodeBlock } from "@/components/QrCodeModal";
 
 interface SystemTabProps {
+  tenantName: string;
+  tenantSlug: string;
+  tenantDbKey: string;
   appUrl: string;
   totalCount: number;
   todayCount: number;
@@ -33,6 +41,8 @@ interface SystemTabProps {
   auditLogs: AuditLogItem[];
   isSyncingSheets: boolean;
   onExportExcel: () => void;
+  onImportExcel: (file: File) => void;
+  onLogout: () => void;
   onSaveAndSyncSettings: (nextSettings: SystemSettings) => Promise<void>;
   onAddUser: (ad: string, pin: string, rol: UserRole) => void;
   onChangeUserPin: (userId: string) => void;
@@ -45,6 +55,9 @@ interface SystemTabProps {
 }
 
 export function SystemTab({
+  tenantName,
+  tenantSlug,
+  tenantDbKey,
   appUrl,
   totalCount,
   todayCount,
@@ -57,6 +70,8 @@ export function SystemTab({
   auditLogs,
   isSyncingSheets,
   onExportExcel,
+  onImportExcel,
+  onLogout,
   onSaveAndSyncSettings,
   onAddUser,
   onChangeUserPin,
@@ -70,6 +85,8 @@ export function SystemTab({
   const [prefixInput, setPrefixInput] = useState(settings.barkodOneki);
   const [sheetIdInput, setSheetIdInput] = useState(settings.googleSheetId);
   const [sheetNameInput, setSheetNameInput] = useState(settings.googleSheetSayfa);
+  const [copiedEmail, setCopiedEmail] = useState(false);
+  const excelInputRef = useRef<HTMLInputElement | null>(null);
 
   const [newUserName, setNewUserName] = useState("");
   const [newUserPin, setNewUserPin] = useState("");
@@ -111,6 +128,40 @@ export function SystemTab({
 
   return (
     <div className="flex flex-col gap-3.5 pb-24">
+      <input
+        ref={excelInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) onImportExcel(f);
+        }}
+      />
+
+      {/* Firma Oturum & İzole DB Kartı */}
+      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="font-bold text-sm text-slate-900 truncate">{tenantName}</div>
+          <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5 flex-wrap">
+            <span className="font-mono text-[#1e4b75] font-semibold">Kod: {tenantSlug}</span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1 font-mono text-slate-500">
+              <Database className="w-3 h-3" /> {tenantDbKey}
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="h-9 px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          Çıkış Yap
+        </button>
+      </section>
+
       {/* Card 1: Bağlantı & QR Kod + Veriler */}
       <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-4">
         <div>
@@ -125,26 +176,37 @@ export function SystemTab({
             Taslak: <strong>{hasDraft ? 1 : 0}</strong>
           </p>
 
-          {/* Excel status */}
-          <div className="flex items-start justify-between gap-2 text-xs text-slate-600 bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
+          {/* Excel status (Import + Export) */}
+          <div className="flex flex-col gap-2 text-xs text-slate-600 bg-slate-50 rounded-xl p-3 border border-slate-200/70">
             <div className="flex items-start gap-2">
               <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <div>
                 <div className="font-semibold text-slate-800">
-                  Excel: {settings.sonExcelGuncelleme ? `Güncel (${settings.sonExcelGuncelleme})` : "Hazır"} → urunler.xlsx
+                  Excel: {settings.sonExcelGuncelleme ? `Güncel (${settings.sonExcelGuncelleme})` : "Hazır"} → {tenantSlug}-urunler.xlsx
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  Tek tıkla tüm envanteri .xlsx dosyası olarak indirir.
+                  Mevcut Excel listenizi içeri aktarabilir veya tüm stokları .xlsx olarak indirebilirsiniz.
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onExportExcel}
-              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0 active:scale-95 transition-all cursor-pointer"
-            >
-              İndir
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => excelInputRef.current?.click()}
+                className="h-9 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5 text-[#1e4b75]" />
+                Excel Yükle
+              </button>
+              <button
+                type="button"
+                onClick={onExportExcel}
+                className="h-9 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                Excel İndir
+              </button>
+            </div>
           </div>
 
           {/* Google Sheets status */}
@@ -163,7 +225,7 @@ export function SystemTab({
                   </span>
                 ) : (
                   <span className="text-slate-500">
-                    Kapalı (.env servis hesabı ve Tablo ID gerekli)
+                    Kapalı (Aşağıdaki 3 adımla bağlayın)
                   </span>
                 )}
               </div>
@@ -175,11 +237,49 @@ export function SystemTab({
         </div>
       </section>
 
-      {/* Card 2: Sistem & Google E-Tablolar Ayarları */}
+      {/* Card 2: Sistem & Google E-Tablolar Ayarları + 3 Adımlı Rehber */}
       <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4">
         <h2 className="text-[15px] font-bold text-slate-900 mb-3">
           Sistem & Google E-Tablolar Ayarları
         </h2>
+
+        {/* Guided 3-step Google Sheets connection box */}
+        <div className="mb-3.5 rounded-xl bg-[#eef5fc] border border-[#1e4b75]/20 p-3 text-xs text-slate-700 flex flex-col gap-1.5">
+          <div className="font-bold text-[#1e4b75]">Google E-Tablo Nasıl Bağlanır? (3 Adım)</div>
+          <ol className="list-decimal list-inside space-y-1 text-[11px] leading-relaxed">
+            <li>Google E-Tablolar&apos;da (sheets.google.com) yeni bir tablo oluşturun.</li>
+            <li>
+              Sağ üstteki <strong>Paylaş</strong> butonundan aşağıdaki servis e-postasını{" "}
+              <strong>Düzenleyici (Editor)</strong> olarak ekleyin:
+              {sheetsConfig?.serviceEmail ? (
+                <div className="mt-1 flex items-center gap-1.5">
+                  <code className="px-2 py-1 rounded bg-white border border-slate-200 font-mono text-[10px] text-slate-800 break-all flex-1">
+                    {sheetsConfig.serviceEmail}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(sheetsConfig.serviceEmail);
+                        setCopiedEmail(true);
+                        setTimeout(() => setCopiedEmail(false), 2000);
+                      } catch {}
+                    }}
+                    className="px-2 py-1 rounded bg-white border border-slate-300 text-[#1e4b75] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    {copiedEmail ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                    {copiedEmail ? "Kopyalandı" : "Kopyala"}
+                  </button>
+                </div>
+              ) : (
+                <span className="text-red-600 font-semibold"> (.env.local servis hesabı eksik)</span>
+              )}
+            </li>
+            <li>
+              Tablonun URL&apos;sini aşağıya yapıştırıp <strong>Ayarları Kaydet &amp; Senkronla</strong>&apos;ya basın.
+            </li>
+          </ol>
+        </div>
         <form onSubmit={handleSaveSettingsSubmit} className="flex flex-col gap-3">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">

@@ -157,3 +157,75 @@ export function exportToExcel(records: ProductRecord[], fileName = "urunler.xlsx
   XLSX.writeFile(workbook, fileName);
 }
 
+/**
+ * Imports products from an uploaded Excel (.xlsx / .xls / .csv) file.
+ */
+export async function importFromExcel(
+  file: File,
+  startId: number,
+  barcodePrefix: string,
+  userName: string
+): Promise<ProductRecord[]> {
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: "array" });
+  const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) return [];
+
+  const sheet = workbook.Sheets[firstSheetName];
+  const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
+  const nowStr = formatDateTime();
+
+  const pick = (row: Record<string, unknown>, keys: string[]): string => {
+    for (const k of Object.keys(row)) {
+      const normalized = k.trim().toLocaleLowerCase("tr-TR");
+      if (keys.some((target) => normalized.includes(target))) {
+        const val = row[k];
+        if (val !== undefined && val !== null && String(val).trim() !== "") {
+          return String(val).trim();
+        }
+      }
+    }
+    return "";
+  };
+
+  const imported: ProductRecord[] = [];
+  let seq = startId;
+
+  for (const row of rawRows) {
+    const marka = pick(row, ["marka", "brand", "üretici"]);
+    const urunAdi = pick(row, ["ürün adı", "urun adi", "ürün", "urun", "ad", "isim", "product", "açıklama"]);
+    const barkodRaw = pick(row, ["barkod", "barcode", "ean", "kod"]);
+
+    if (!marka && !urunAdi && !barkodRaw) continue;
+
+    const olcu = pick(row, ["ölçü", "olcu", "ebat", "boyut", "miktar", "birim"]);
+    const stokRaw = pick(row, ["stok", "adet", "qty", "quantity"]);
+    const kategori = pick(row, ["kategori", "category"]);
+    const urunGrubu = pick(row, ["ürün grubu", "urun grubu", "grup", "group"]);
+    const alisRaw = pick(row, ["alış", "alis", "maliyet", "buy"]);
+    const satisRaw = pick(row, ["satış", "satis", "fiyat", "price", "sell"]);
+
+    const hasBarcode = Boolean(barkodRaw);
+    const barkod = hasBarcode ? barkodRaw : generateEAN13(barcodePrefix || "290", seq + 300);
+
+    imported.push({
+      id: seq,
+      barkod,
+      barkodTipi: hasBarcode ? "okunan" : "sistem",
+      marka: marka || "Markasız",
+      urunAdi: urunAdi || "",
+      olcu,
+      stok: Math.max(0, parseInt(stokRaw, 10) || 0),
+      kategori,
+      urunGrubu,
+      alisFiyati: parsePrice(alisRaw),
+      satisFiyati: parsePrice(satisRaw),
+      kullanici: userName,
+      olusturmaTarihi: nowStr,
+    });
+    seq += 1;
+  }
+
+  return imported;
+}
+

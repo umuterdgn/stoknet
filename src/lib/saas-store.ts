@@ -17,10 +17,37 @@ import {
 } from "@/types/saas";
 import { formatDateTime, formatTime } from "@/lib/barcode-utils";
 
-export const SAAS_DB_KEY = "stoknet_saas_db_v1";
+export const SAAS_DB_KEY = "stoknet_saas_registry_v2";
+export const LEGACY_SAAS_DB_KEY = "stoknet_saas_db_v1";
+export const CUSTOMER_SESSION_KEY = "stoknet_customer_session_v1";
 export const ACTIVE_TENANT_KEY = "stoknet_active_tenant_v1";
 
-// Legacy single-tenant keys for seamless migration
+export function getTenantDbKey(tenantId: string): string {
+  return `stoknet_tenant_db_${tenantId}`;
+}
+
+export interface TenantIsolatedDb {
+  records: ProductRecord[];
+  categories: CategoryItem[];
+  users: UserItem[];
+  settings: SystemSettings;
+  auditLogs: AuditLogItem[];
+}
+
+export interface CustomerSession {
+  tenantId: string;
+  userId: string;
+  loggedInAt: string;
+}
+
+interface SaasRegistryStored {
+  tenants: Array<Omit<Tenant, "records" | "categories" | "users" | "settings" | "auditLogs">>;
+  superAdminPin: string;
+  globalAnnouncement: string;
+  maintenanceMode: boolean;
+  globalAuditLogs: GlobalAuditLog[];
+}
+
 const LEGACY_KEYS = {
   records: "stoknet_records_v2",
   categories: "stoknet_categories_v2",
@@ -29,7 +56,7 @@ const LEGACY_KEYS = {
   logs: "stoknet_logs_v2",
 };
 
-function readLegacy<T>(key: string, fallback: T): T {
+function readJson<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
   try {
     const raw = window.localStorage.getItem(key);
@@ -40,16 +67,18 @@ function readLegacy<T>(key: string, fallback: T): T {
 }
 
 export function slugify(text: string): string {
-  return text
-    .toLocaleLowerCase("tr-TR")
-    .replace(/ğ/g, "g")
-    .replace(/ü/g, "u")
-    .replace(/ş/g, "s")
-    .replace(/ı/g, "i")
-    .replace(/ö/g, "o")
-    .replace(/ç/g, "c")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "") || `firma-${Date.now()}`;
+  return (
+    text
+      .toLocaleLowerCase("tr-TR")
+      .replace(/ğ/g, "g")
+      .replace(/ü/g, "u")
+      .replace(/ş/g, "s")
+      .replace(/ı/g, "i")
+      .replace(/ö/g, "o")
+      .replace(/ç/g, "c")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || `firma-${Date.now()}`
+  );
 }
 
 export function addDaysISO(days: number): string {
@@ -61,11 +90,11 @@ export function addDaysISO(days: number): string {
 
 export function createInitialSaasDb(): SaasDatabase {
   const nowStr = formatDateTime();
-  const legacyRecords = readLegacy<ProductRecord[]>(LEGACY_KEYS.records, []);
-  const legacyCategories = readLegacy<CategoryItem[]>(LEGACY_KEYS.categories, DEFAULT_CATEGORIES);
-  const legacyUsers = readLegacy<UserItem[]>(LEGACY_KEYS.users, DEFAULT_USERS);
-  const legacySettings = readLegacy<SystemSettings>(LEGACY_KEYS.settings, DEFAULT_SETTINGS);
-  const legacyLogs = readLegacy<AuditLogItem[]>(LEGACY_KEYS.logs, []);
+  const legacyRecords = readJson<ProductRecord[]>(LEGACY_KEYS.records, []);
+  const legacyCategories = readJson<CategoryItem[]>(LEGACY_KEYS.categories, DEFAULT_CATEGORIES);
+  const legacyUsers = readJson<UserItem[]>(LEGACY_KEYS.users, DEFAULT_USERS);
+  const legacySettings = readJson<SystemSettings>(LEGACY_KEYS.settings, DEFAULT_SETTINGS);
+  const legacyLogs = readJson<AuditLogItem[]>(LEGACY_KEYS.logs, []);
 
   const primaryTenant: Tenant = {
     id: "tenant_merkez",
@@ -136,7 +165,7 @@ export function createInitialSaasDb(): SaasDatabase {
     ],
     categories: DEFAULT_CATEGORIES,
     users: [
-      { id: "u-y-admin", ad: "admin", pin: "1234", rol: "Yönetici", aktif: true },
+      { id: "u-y-admin", ad: "admin", pin: "2222", rol: "Yönetici", aktif: true },
       { id: "u-y-pers", ad: "depo1", pin: "1111", rol: "Personel", aktif: true },
     ],
     settings: { ...DEFAULT_SETTINGS },
@@ -155,7 +184,7 @@ export function createInitialSaasDb(): SaasDatabase {
         tenantAd: "Sistem",
         kullanici: "Süper Admin",
         islem: "sistem_baslat",
-        detay: "StokNet SaaS platformu başlatıldı",
+        detay: "StokNet SaaS izole çoklu firma veritabanları oluşturuldu",
         saat: formatTime(),
         tarih: nowStr,
       },
@@ -163,49 +192,143 @@ export function createInitialSaasDb(): SaasDatabase {
   };
 }
 
+export function saveTenantIsolatedDb(tenantId: string, data: TenantIsolatedDb): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(getTenantDbKey(tenantId), JSON.stringify(data));
+  } catch {
+    // Storage quota safeguard
+  }
+}
+
+export function loadTenantIsolatedDb(tenantId: string): TenantIsolatedDb {
+  return readJson<TenantIsolatedDb>(getTenantDbKey(tenantId), {
+    records: [],
+    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c, gruplar: [...c.gruplar] })),
+    users: DEFAULT_USERS.map((u) => ({ ...u })),
+    settings: { ...DEFAULT_SETTINGS },
+    auditLogs: [],
+  });
+}
+
+export function deleteTenantIsolatedDb(tenantId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(getTenantDbKey(tenantId));
+  } catch {}
+}
+
+/**
+ * Saves SaaS registry metadata separately from each company's isolated DB.
+ */
+export function saveSaasDb(db: SaasDatabase): void {
+  if (typeof window === "undefined") return;
+  try {
+    const registry: SaasRegistryStored = {
+      tenants: db.tenants.map((t) => {
+        // Persist each tenant's own isolated DB under stoknet_tenant_db_<id>
+        saveTenantIsolatedDb(t.id, {
+          records: t.records,
+          categories: t.categories,
+          users: t.users,
+          settings: t.settings,
+          auditLogs: t.auditLogs,
+        });
+        return {
+          id: t.id,
+          slug: t.slug,
+          ad: t.ad,
+          sektor: t.sektor,
+          yetkiliAdi: t.yetkiliAdi,
+          telefon: t.telefon,
+          eposta: t.eposta,
+          plan: t.plan,
+          durum: t.durum,
+          abonelikBitis: t.abonelikBitis,
+          olusturmaTarihi: t.olusturmaTarihi,
+          limitler: t.limitler,
+          aylikOcrKullanim: t.aylikOcrKullanim,
+        };
+      }),
+      superAdminPin: db.superAdminPin,
+      globalAnnouncement: db.globalAnnouncement,
+      maintenanceMode: db.maintenanceMode,
+      globalAuditLogs: db.globalAuditLogs,
+    };
+
+    window.localStorage.setItem(SAAS_DB_KEY, JSON.stringify(registry));
+  } catch {
+    // Storage quota safeguard
+  }
+}
+
+/**
+ * Loads SaaS registry and hydrates each company from its own isolated DB.
+ * Automatically migrates from legacy single-blob storage if present.
+ */
 export function loadSaasDb(): SaasDatabase {
   if (typeof window === "undefined") {
     return createInitialSaasDb();
   }
   try {
-    const raw = window.localStorage.getItem(SAAS_DB_KEY);
-    if (!raw) {
-      const initial = createInitialSaasDb();
-      window.localStorage.setItem(SAAS_DB_KEY, JSON.stringify(initial));
-      return initial;
+    const rawRegistry = window.localStorage.getItem(SAAS_DB_KEY);
+    if (rawRegistry) {
+      const parsed = JSON.parse(rawRegistry) as SaasRegistryStored;
+      if (parsed && Array.isArray(parsed.tenants) && parsed.tenants.length > 0) {
+        const hydratedTenants: Tenant[] = parsed.tenants.map((meta) => {
+          const isolated = loadTenantIsolatedDb(meta.id);
+          return {
+            ...meta,
+            records: isolated.records,
+            categories: isolated.categories,
+            users: isolated.users,
+            settings: isolated.settings,
+            auditLogs: isolated.auditLogs,
+          };
+        });
+        return {
+          tenants: hydratedTenants,
+          superAdminPin: parsed.superAdminPin || "9999",
+          globalAnnouncement: parsed.globalAnnouncement || "",
+          maintenanceMode: Boolean(parsed.maintenanceMode),
+          globalAuditLogs: parsed.globalAuditLogs || [],
+        };
+      }
     }
-    const parsed = JSON.parse(raw) as SaasDatabase;
-    if (!parsed || !Array.isArray(parsed.tenants) || parsed.tenants.length === 0) {
-      const initial = createInitialSaasDb();
-      window.localStorage.setItem(SAAS_DB_KEY, JSON.stringify(initial));
-      return initial;
-    }
-    return parsed;
-  } catch {
-    return createInitialSaasDb();
-  }
-}
 
-export function saveSaasDb(db: SaasDatabase): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(SAAS_DB_KEY, JSON.stringify(db));
+    // Check legacy v1 single-blob SaaS DB and migrate cleanly into isolated DBs
+    const legacyV1 = window.localStorage.getItem(LEGACY_SAAS_DB_KEY);
+    if (legacyV1) {
+      const parsedV1 = JSON.parse(legacyV1) as SaasDatabase;
+      if (parsedV1 && Array.isArray(parsedV1.tenants) && parsedV1.tenants.length > 0) {
+        saveSaasDb(parsedV1);
+        return parsedV1;
+      }
+    }
+
+    const initial = createInitialSaasDb();
+    saveSaasDb(initial);
+    return initial;
   } catch {
-    // Storage quota error safeguard
+    const initial = createInitialSaasDb();
+    saveSaasDb(initial);
+    return initial;
   }
 }
 
 export function createNewTenant(input: {
   ad: string;
+  slug?: string;
   sektor: string;
   yetkiliAdi: string;
   telefon: string;
   eposta: string;
   plan: PlanTier;
+  adminUser?: string;
   adminPin?: string;
 }): Tenant {
   const nowStr = formatDateTime();
-  const baseSlug = slugify(input.ad);
+  const baseSlug = slugify(input.slug?.trim() || input.ad);
   return {
     id: `tenant_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     slug: baseSlug,
@@ -225,7 +348,7 @@ export function createNewTenant(input: {
     users: [
       {
         id: `u_${Date.now()}_admin`,
-        ad: "admin",
+        ad: (input.adminUser || "admin").trim(),
         pin: (input.adminPin || "1234").trim(),
         rol: "Yönetici",
         aktif: true,
@@ -234,6 +357,80 @@ export function createNewTenant(input: {
     settings: { ...DEFAULT_SETTINGS },
     auditLogs: [],
   };
+}
+
+export function authenticateCustomer(
+  db: SaasDatabase,
+  firmaKodu: string,
+  kullaniciAdi: string,
+  pin: string
+): { ok: true; tenant: Tenant; user: UserItem } | { ok: false; error: string } {
+  const cleanCode = firmaKodu.trim().toLocaleLowerCase("tr-TR");
+  const cleanUser = kullaniciAdi.trim().toLocaleLowerCase("tr-TR");
+  const cleanPin = pin.trim();
+
+  if (!cleanCode) return { ok: false, error: "Lütfen Firma Kodunu girin." };
+  if (!cleanUser) return { ok: false, error: "Lütfen Kullanıcı Adını girin." };
+  if (!cleanPin) return { ok: false, error: "Lütfen PIN / Şifre girin." };
+
+  const tenant = db.tenants.find(
+    (t) =>
+      t.slug.toLocaleLowerCase("tr-TR") === cleanCode ||
+      t.id.toLocaleLowerCase("tr-TR") === cleanCode ||
+      t.ad.toLocaleLowerCase("tr-TR") === cleanCode
+  );
+
+  if (!tenant) {
+    return { ok: false, error: `"${firmaKodu}" koduna sahip bir firma bulunamadı.` };
+  }
+
+  if (tenant.durum === "Askıda") {
+    return {
+      ok: false,
+      error: `${tenant.ad} hesabı şu anda askıya alınmıştır. Sistem yöneticinizle iletişime geçin.`,
+    };
+  }
+
+  const user = tenant.users.find(
+    (u) => u.ad.toLocaleLowerCase("tr-TR") === cleanUser
+  );
+
+  if (!user) {
+    return { ok: false, error: "Bu firmada böyle bir kullanıcı adı bulunamadı." };
+  }
+
+  if (!user.aktif) {
+    return { ok: false, error: "Bu kullanıcı hesabı pasif durumdadır." };
+  }
+
+  if (user.pin !== cleanPin) {
+    return { ok: false, error: "Hatalı PIN / Şifre girdiniz." };
+  }
+
+  return { ok: true, tenant, user };
+}
+
+export function loadCustomerSession(): CustomerSession | null {
+  return readJson<CustomerSession | null>(CUSTOMER_SESSION_KEY, null);
+}
+
+export function saveCustomerSession(tenantId: string, userId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const session: CustomerSession = {
+      tenantId,
+      userId,
+      loggedInAt: formatDateTime(),
+    };
+    window.localStorage.setItem(CUSTOMER_SESSION_KEY, JSON.stringify(session));
+  } catch {}
+}
+
+export function clearCustomerSession(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(CUSTOMER_SESSION_KEY);
+  } catch {}
 }
 
 export function makeGlobalLog(
@@ -257,4 +454,3 @@ export function makeGlobalLog(
     tarih: formatDateTime(now),
   };
 }
-
