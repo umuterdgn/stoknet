@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import Link from "next/link";
 import {
   Camera,
   ClipboardList,
@@ -22,11 +23,14 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  ShieldCheck,
+  Building2,
+  Megaphone,
+  Lock,
+  Wrench,
 } from "lucide-react";
 
 import {
-  DEFAULT_CATEGORIES,
-  DEFAULT_SETTINGS,
   DEFAULT_USERS,
   EMPTY_DRAFT,
   type AuditLogItem,
@@ -37,6 +41,14 @@ import {
   type UserRole,
   type WizardDraft,
 } from "@/types/inventory";
+import type { SaasDatabase, Tenant } from "@/types/saas";
+import {
+  ACTIVE_TENANT_KEY,
+  SAAS_DB_KEY,
+  loadSaasDb,
+  makeGlobalLog,
+  saveSaasDb,
+} from "@/lib/saas-store";
 import {
   compressImage,
   exportToExcel,
@@ -72,37 +84,16 @@ const STEP_META: Array<{ num: WizardStep; label: string }> = [
   { num: 6, label: "Kontrol" },
 ];
 
-const LS_KEYS = {
-  records: "stoknet_records_v2",
-  categories: "stoknet_categories_v2",
-  users: "stoknet_users_v2",
-  settings: "stoknet_settings_v2",
-  logs: "stoknet_logs_v2",
-  activeUserId: "stoknet_active_user_v2",
-};
-
-function readStorage<T>(key: string, fallback: T): T {
-  if (typeof window === "undefined") return fallback;
-  try {
-    const raw = window.localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
 export default function StokNetApp() {
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("giris");
   const [step, setStep] = useState<WizardStep>(1);
 
-  // Core persisted data
-  const [records, setRecords] = useState<ProductRecord[]>([]);
-  const [categories, setCategories] = useState<CategoryItem[]>(DEFAULT_CATEGORIES);
-  const [users, setUsers] = useState<UserItem[]>(DEFAULT_USERS);
-  const [activeUserId, setActiveUserId] = useState<string>(DEFAULT_USERS[0].id);
-  const [settings, setSettings] = useState<SystemSettings>(DEFAULT_SETTINGS);
-  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  // Multi-Tenant SaaS Database state
+  const [db, setDb] = useState<SaasDatabase | null>(null);
+  const [activeTenantId, setActiveTenantId] = useState<string>("");
+  const [activeUserId, setActiveUserId] = useState<string>("");
+  const [tenantPickerOpen, setTenantPickerOpen] = useState(false);
 
   // Wizard draft
   const [draft, setDraft] = useState<WizardDraft>(EMPTY_DRAFT);
@@ -118,7 +109,7 @@ export default function StokNetApp() {
   );
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [printRecords, setPrintRecords] = useState<ProductRecord[]>([]);
-  const [appUrl, setAppUrl] = useState("http://localhost:3000");
+  const [appOrigin, setAppOrigin] = useState("http://localhost:3000");
 
   // Camera & file input refs
   const barcodeCamRef = useRef<LiveCameraHandle | null>(null);
@@ -134,76 +125,112 @@ export default function StokNetApp() {
       setToast({ text, type });
       setTimeout(() => {
         setToast((prev) => (prev?.text === text ? null : prev));
-      }, 3200);
+      }, 3400);
     },
     []
   );
 
-  // Hydrate persisted state on mount
+  // Hydrate SaaS DB on mount + live cross-tab sync with Super Admin
   useEffect(() => {
-    setRecords(readStorage<ProductRecord[]>(LS_KEYS.records, []));
-    setCategories(readStorage<CategoryItem[]>(LS_KEYS.categories, DEFAULT_CATEGORIES));
-    setUsers(readStorage<UserItem[]>(LS_KEYS.users, DEFAULT_USERS));
-    setSettings(readStorage<SystemSettings>(LS_KEYS.settings, DEFAULT_SETTINGS));
-    setAuditLogs(readStorage<AuditLogItem[]>(LS_KEYS.logs, []));
-    setActiveUserId(readStorage<string>(LS_KEYS.activeUserId, DEFAULT_USERS[0].id));
+    const loaded = loadSaasDb();
+    setDb(loaded);
+
+    let initialTenantId = loaded.tenants[0]?.id || "";
     if (typeof window !== "undefined") {
-      setAppUrl(window.location.origin);
+      setAppOrigin(window.location.origin);
+      const params = new URLSearchParams(window.location.search);
+      const slugParam = params.get("tenant");
+      if (slugParam) {
+        const bySlug = loaded.tenants.find((t) => t.slug === slugParam || t.id === slugParam);
+        if (bySlug) initialTenantId = bySlug.id;
+      } else {
+        const savedTenantId = window.localStorage.getItem(ACTIVE_TENANT_KEY);
+        if (savedTenantId && loaded.tenants.some((t) => t.id === savedTenantId)) {
+          initialTenantId = savedTenantId;
+        }
+      }
     }
+
+    setActiveTenantId(initialTenantId);
+    const tenantObj = loaded.tenants.find((t) => t.id === initialTenantId) || loaded.tenants[0];
+    setActiveUserId(tenantObj?.users[0]?.id || DEFAULT_USERS[0].id);
     setMounted(true);
 
     checkSheetsConfig()
       .then((cfg) => setSheetsConfig(cfg))
       .catch(() => {});
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SAAS_DB_KEY) {
+        setDb(loadSaasDb());
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  // Persist changes to localStorage
+  // Persist activeTenantId
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !activeTenantId) return;
     try {
-      window.localStorage.setItem(LS_KEYS.records, JSON.stringify(records));
+      window.localStorage.setItem(ACTIVE_TENANT_KEY, activeTenantId);
     } catch {}
-  }, [records, mounted]);
+  }, [activeTenantId, mounted]);
 
-  useEffect(() => {
-    if (!mounted) return;
-    try {
-      window.localStorage.setItem(LS_KEYS.categories, JSON.stringify(categories));
-    } catch {}
-  }, [categories, mounted]);
+  const activeTenant: Tenant | null = useMemo(() => {
+    if (!db || db.tenants.length === 0) return null;
+    return db.tenants.find((t) => t.id === activeTenantId) || db.tenants[0];
+  }, [db, activeTenantId]);
 
-  useEffect(() => {
-    if (!mounted) return;
-    try {
-      window.localStorage.setItem(LS_KEYS.users, JSON.stringify(users));
-    } catch {}
-  }, [users, mounted]);
+  const activeUser: UserItem = useMemo(() => {
+    if (!activeTenant) return DEFAULT_USERS[0];
+    return (
+      activeTenant.users.find((u) => u.id === activeUserId && u.aktif) ||
+      activeTenant.users.find((u) => u.aktif) ||
+      activeTenant.users[0] ||
+      DEFAULT_USERS[0]
+    );
+  }, [activeTenant, activeUserId]);
 
-  useEffect(() => {
-    if (!mounted) return;
-    try {
-      window.localStorage.setItem(LS_KEYS.settings, JSON.stringify(settings));
-    } catch {}
-  }, [settings, mounted]);
-
-  useEffect(() => {
-    if (!mounted) return;
-    try {
-      window.localStorage.setItem(LS_KEYS.logs, JSON.stringify(auditLogs.slice(0, 100)));
-    } catch {}
-  }, [auditLogs, mounted]);
-
-  useEffect(() => {
-    if (!mounted) return;
-    try {
-      window.localStorage.setItem(LS_KEYS.activeUserId, JSON.stringify(activeUserId));
-    } catch {}
-  }, [activeUserId, mounted]);
-
-  const activeUser = useMemo(
-    () => users.find((u) => u.id === activeUserId) || users[0] || DEFAULT_USERS[0],
-    [users, activeUserId]
+  const mutateTenant = useCallback(
+    (
+      updater: (tenant: Tenant) => Tenant,
+      globalLog?: { islem: string; detay: string; hedefId?: number }
+    ) => {
+      setDb((prev) => {
+        if (!prev || !activeTenant) return prev;
+        const updatedTenants = prev.tenants.map((t) =>
+          t.id === activeTenant.id ? updater(t) : t
+        );
+        const nextDb: SaasDatabase = {
+          ...prev,
+          tenants: updatedTenants,
+          globalAuditLogs: globalLog
+            ? [
+                makeGlobalLog(
+                  activeTenant.id,
+                  activeTenant.ad,
+                  activeUser.ad,
+                  globalLog.islem,
+                  globalLog.detay,
+                  globalLog.hedefId
+                ),
+                ...prev.globalAuditLogs,
+              ].slice(0, 250)
+            : prev.globalAuditLogs,
+        };
+        saveSaasDb(nextDb);
+        return nextDb;
+      });
+    },
+    [activeTenant, activeUser.ad]
   );
+
+  const records = useMemo(() => activeTenant?.records || [], [activeTenant]);
+  const categories = useMemo(() => activeTenant?.categories || [], [activeTenant]);
+  const users = useMemo(() => activeTenant?.users || DEFAULT_USERS, [activeTenant]);
+  const settings = activeTenant?.settings;
+  const auditLogs = useMemo(() => activeTenant?.auditLogs || [], [activeTenant]);
 
   const nextRowId = useMemo(
     () => (records.length > 0 ? Math.max(...records.map((r) => r.id)) + 1 : 1),
@@ -230,29 +257,32 @@ export default function StokNetApp() {
     [draft]
   );
 
-  const addLog = useCallback(
+  const tenantQrUrl = activeTenant
+    ? `${appOrigin}/?tenant=${encodeURIComponent(activeTenant.slug)}`
+    : appOrigin;
+
+  const appendTenantLog = useCallback(
     (
+      tenant: Tenant,
       islem: AuditLogItem["islem"],
       detay: string,
-      hedefId?: number,
-      userOverride?: string
-    ) => {
+      hedefId?: number
+    ): AuditLogItem[] => {
       const now = new Date();
       const entry: AuditLogItem = {
         id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        kullanici: userOverride || activeUser.ad,
+        kullanici: activeUser.ad,
         islem,
         hedefId,
         detay,
         saat: formatTime(now),
         tarih: formatDateTime(now),
       };
-      setAuditLogs((prev) => [entry, ...prev].slice(0, 100));
+      return [entry, ...tenant.auditLogs].slice(0, 100);
     },
     [activeUser.ad]
   );
 
-  // Helper: read file as compressed DataURL
   const readAndCompressFile = async (file: File): Promise<string> => {
     const raw = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -261,6 +291,26 @@ export default function StokNetApp() {
       reader.readAsDataURL(file);
     });
     return compressImage(raw, 640, 480, 0.55);
+  };
+
+  // Check OCR quota before running Gemini Vision
+  const checkOcrQuota = (): boolean => {
+    if (!activeTenant) return false;
+    if (activeTenant.aylikOcrKullanim >= activeTenant.limitler.ocrHakkiAylik) {
+      showToast(
+        `Aylık OCR hakkınız doldu (${activeTenant.aylikOcrKullanim}/${activeTenant.limitler.ocrHakkiAylik}). Plan yükseltmek için Süper Admin ile görüşün.`,
+        "error"
+      );
+      return false;
+    }
+    return true;
+  };
+
+  const incrementOcrUsage = (detail: string) => {
+    mutateTenant(
+      (t) => ({ ...t, aylikOcrKullanim: t.aylikOcrKullanim + 1 }),
+      { islem: "ocr", detay: detail }
+    );
   };
 
   // STEP 1: Barcode handlers
@@ -274,22 +324,30 @@ export default function StokNetApp() {
 
   const handleGenerateSystemBarcode = () => {
     const seq = draft.editingId || nextRowId;
-    const generated = generateEAN13(settings.barkodOneki || "290", seq + 300);
+    const generated = generateEAN13(settings?.barkodOneki || "290", seq + 300);
     setDraft((prev) => ({
       ...prev,
       barkod: generated,
       barkodTipi: "sistem",
     }));
-    addLog("barkod_uret", generated, draft.editingId || nextRowId);
+    mutateTenant(
+      (t) => ({
+        ...t,
+        auditLogs: appendTenantLog(t, "barkod_uret", generated, draft.editingId || nextRowId),
+      }),
+      { islem: "barkod_uret", detay: generated, hedefId: draft.editingId || nextRowId }
+    );
     showToast(`Sistem barkodu üretildi: ${generated}`, "info");
   };
 
   const runBarcodeOcr = async (rawOrCompressed: string) => {
+    if (!checkOcrQuota()) return;
     setIsOcrLoading(true);
     setOcrMessage("Barkod okunuyor...");
     try {
       const compressed = await compressImage(rawOrCompressed, 640, 480, 0.6);
       const code = await readBarcodeFromImage(compressed);
+      incrementOcrUsage(`Barkod OCR: ${code || "boş"}`);
       if (code) {
         setDraft((prev) => ({ ...prev, barkod: code, barkodTipi: "okunan" }));
         showToast(`Barkod okundu: ${code}`, "success");
@@ -327,11 +385,13 @@ export default function StokNetApp() {
 
   // STEP 2: Brand & Product OCR handlers
   const runProductLabelOcr = async (imageDataUrl: string) => {
+    if (!checkOcrQuota()) return;
     setIsOcrLoading(true);
     setOcrMessage("Etiket ve yazılar yapay zeka ile okunuyor...");
     try {
       const compressed = await compressImage(imageDataUrl, 640, 480, 0.55);
       const res = await processImage(compressed);
+      incrementOcrUsage(`Etiket OCR: ${res.marka || ""} ${res.urunAdi || ""}`.trim());
       setDraft((prev) => ({
         ...prev,
         marka: res.marka || prev.marka,
@@ -406,7 +466,7 @@ export default function StokNetApp() {
       ad: clean,
       gruplar: [],
     };
-    setCategories((prev) => [...prev, newCat]);
+    mutateTenant((t) => ({ ...t, categories: [...t.categories, newCat] }));
     setDraft((prev) => ({ ...prev, kategori: clean, urunGrubu: "" }));
     showToast(`Kategori eklendi: ${clean}`, "success");
   };
@@ -417,13 +477,14 @@ export default function StokNetApp() {
     const groupName = window.prompt(`"${target.ad}" kategorisine yeni ürün grubu:`);
     if (!groupName || !groupName.trim()) return;
     const clean = groupName.trim();
-    setCategories((prev) =>
-      prev.map((c) =>
+    mutateTenant((t) => ({
+      ...t,
+      categories: t.categories.map((c) =>
         c.id === catId && !c.gruplar.includes(clean)
           ? { ...c, gruplar: [...c.gruplar, clean] }
           : c
-      )
-    );
+      ),
+    }));
     if (draft.kategori === target.ad) {
       setDraft((prev) => ({ ...prev, urunGrubu: clean }));
     }
@@ -436,7 +497,10 @@ export default function StokNetApp() {
     const nextName = window.prompt("Kategori adını düzenle:", target.ad);
     if (!nextName || !nextName.trim()) return;
     const clean = nextName.trim();
-    setCategories((prev) => prev.map((c) => (c.id === catId ? { ...c, ad: clean } : c)));
+    mutateTenant((t) => ({
+      ...t,
+      categories: t.categories.map((c) => (c.id === catId ? { ...c, ad: clean } : c)),
+    }));
     if (draft.kategori === target.ad) {
       setDraft((prev) => ({ ...prev, kategori: clean }));
     }
@@ -446,24 +510,33 @@ export default function StokNetApp() {
     const nextName = window.prompt("Grup adını düzenle:", oldGroup);
     if (!nextName || !nextName.trim()) return;
     const clean = nextName.trim();
-    setCategories((prev) =>
-      prev.map((c) =>
+    mutateTenant((t) => ({
+      ...t,
+      categories: t.categories.map((c) =>
         c.id === catId
           ? { ...c, gruplar: c.gruplar.map((g) => (g === oldGroup ? clean : g)) }
           : c
-      )
-    );
+      ),
+    }));
     if (draft.urunGrubu === oldGroup) {
       setDraft((prev) => ({ ...prev, urunGrubu: clean }));
     }
   };
 
-  // STEP 6: Final Save (Local DB + Auto Google Sheets Sync if configured)
+  // STEP 6: Final Save (Enforces SaaS product limit + Auto Google Sheets Sync)
   const handleSaveRecord = async () => {
-    if (isSavingRecord) return;
-    setIsSavingRecord(true);
+    if (isSavingRecord || !activeTenant || !settings) return;
 
     const isEditing = draft.editingId !== null;
+    if (!isEditing && records.length >= activeTenant.limitler.maksUrun) {
+      showToast(
+        `Plan ürün limitine ulaştınız (${activeTenant.limitler.maksUrun} ürün). Süper Admin üzerinden limit artırabilirsiniz.`,
+        "error"
+      );
+      return;
+    }
+
+    setIsSavingRecord(true);
     const targetId = draft.editingId ?? nextRowId;
     const nowStr = formatDateTime();
 
@@ -473,7 +546,6 @@ export default function StokNetApp() {
     if (!finalBarcode) {
       finalBarcode = generateEAN13(settings.barkodOneki || "290", targetId + 300);
       finalBarcodeType = "sistem";
-      addLog("barkod_uret", finalBarcode, targetId);
     }
 
     const existing = isEditing ? records.find((r) => r.id === targetId) : undefined;
@@ -500,32 +572,47 @@ export default function StokNetApp() {
       ? records.map((r) => (r.id === targetId ? record : r))
       : [...records, record];
 
-    setRecords(nextRecords);
-    addLog(
-      isEditing ? "guncelle" : "kaydet",
-      JSON.stringify({
-        marka: record.marka,
-        urun_adi: record.urunAdi || null,
-        stok: record.stok,
-        barkod: record.barkod,
+    const logDetail = JSON.stringify({
+      marka: record.marka,
+      urun_adi: record.urunAdi || null,
+      stok: record.stok,
+      barkod: record.barkod,
+    });
+
+    mutateTenant(
+      (t) => ({
+        ...t,
+        records: nextRecords,
+        auditLogs: appendTenantLog(t, isEditing ? "guncelle" : "kaydet", logDetail, targetId),
       }),
-      targetId
+      {
+        islem: isEditing ? "guncelle" : "kaydet",
+        detay: logDetail,
+        hedefId: targetId,
+      }
     );
 
-    // Sync with Google Sheets automatically if service account + sheet ID are configured
+    // Sync with Google Sheets automatically if enabled in tenant plan & configured
     const targetSheetId = settings.googleSheetId || sheetsConfig?.defaultSheetId || "";
     let sheetsSyncedMsg = "";
-    if (sheetsConfig?.hasServiceAccount && targetSheetId) {
+    if (
+      activeTenant.limitler.sheetsSenkron &&
+      sheetsConfig?.hasServiceAccount &&
+      targetSheetId
+    ) {
       try {
         const res = isEditing
           ? await syncAllToSheets(nextRecords, targetSheetId, settings.googleSheetSayfa)
           : await saveRecordToSheets(record, targetSheetId, settings.googleSheetSayfa);
         if (res.success) {
-          setSettings((prev) => ({ ...prev, sonSheetsSenkron: formatTime() }));
+          mutateTenant((t) => ({
+            ...t,
+            settings: { ...t.settings, sonSheetsSenkron: formatTime() },
+          }));
           sheetsSyncedMsg = " + Google E-Tablo";
         }
       } catch {
-        // Local record already saved safely
+        // Local record already saved
       }
     }
 
@@ -563,8 +650,14 @@ export default function StokNetApp() {
   const handleDeleteRecord = (record: ProductRecord) => {
     const ok = window.confirm(`#${record.id} (${record.marka} ${record.urunAdi}) silinsin mi?`);
     if (!ok) return;
-    setRecords((prev) => prev.filter((r) => r.id !== record.id));
-    addLog("sil", `${record.marka} ${record.urunAdi}`, record.id);
+    mutateTenant(
+      (t) => ({
+        ...t,
+        records: t.records.filter((r) => r.id !== record.id),
+        auditLogs: appendTenantLog(t, "sil", `${record.marka} ${record.urunAdi}`, record.id),
+      }),
+      { islem: "sil", detay: `${record.marka} ${record.urunAdi}`, hedefId: record.id }
+    );
     if (draft.editingId === record.id) {
       setDraft(EMPTY_DRAFT);
       setStep(1);
@@ -578,25 +671,58 @@ export default function StokNetApp() {
     showToast("Düzenleme iptal edildi.", "info");
   };
 
-  // Excel export handler
+  // Excel export handler (checks tenant feature flag)
   const handleExportExcel = (list?: ProductRecord[]) => {
+    if (!activeTenant) return;
+    if (!activeTenant.limitler.excelDisaAktar) {
+      showToast("Excel dışa aktarma özelliği paketinizde kapalı.", "error");
+      return;
+    }
     const target = list ?? records;
     if (target.length === 0) {
       showToast("Excel için dışa aktarılacak kayıt yok.", "info");
       return;
     }
-    exportToExcel(target, "urunler.xlsx");
-    setSettings((prev) => ({ ...prev, sonExcelGuncelleme: formatTime() }));
+    exportToExcel(target, `${activeTenant.slug}-urunler.xlsx`);
+    mutateTenant((t) => ({
+      ...t,
+      settings: { ...t.settings, sonExcelGuncelleme: formatTime() },
+    }));
     showToast(`Excel indirildi (${target.length} kayıt).`, "success");
+  };
+
+  const handlePrintLabels = (items: ProductRecord[]) => {
+    if (!activeTenant) return;
+    if (!activeTenant.limitler.etiketPdf) {
+      showToast("Etiket PDF özelliği paketinizde kapalı.", "error");
+      return;
+    }
+    setPrintRecords(items);
   };
 
   // System Tab: Save & Sync Settings
   const handleSaveAndSyncSettings = async (nextSettings: SystemSettings) => {
-    setSettings(nextSettings);
-    addLog(
-      "ayar",
-      `onek:${nextSettings.barkodOneki}, sayfa:${nextSettings.googleSheetSayfa}`
+    if (!activeTenant) return;
+    mutateTenant(
+      (t) => ({
+        ...t,
+        settings: nextSettings,
+        auditLogs: appendTenantLog(
+          t,
+          "ayar",
+          `onek:${nextSettings.barkodOneki}, sayfa:${nextSettings.googleSheetSayfa}`
+        ),
+      }),
+      {
+        islem: "ayar",
+        detay: `onek:${nextSettings.barkodOneki}, sayfa:${nextSettings.googleSheetSayfa}`,
+      }
     );
+
+    if (!activeTenant.limitler.sheetsSenkron) {
+      showToast("Ayarlar kaydedildi. (Google E-Tablo senkronu Profesyonel/Kurumsal planlarda aktiftir)", "info");
+      return;
+    }
 
     const targetSheetId = nextSettings.googleSheetId || sheetsConfig?.defaultSheetId || "";
     if (!sheetsConfig?.hasServiceAccount) {
@@ -613,8 +739,18 @@ export default function StokNetApp() {
       const res = await syncAllToSheets(records, targetSheetId, nextSettings.googleSheetSayfa);
       if (res.success) {
         const nowTime = formatTime();
-        setSettings((prev) => ({ ...prev, sonSheetsSenkron: nowTime }));
-        addLog("senkronla", `${records.length} kayıt Google E-Tabloya aktarıldı`);
+        mutateTenant(
+          (t) => ({
+            ...t,
+            settings: { ...t.settings, sonSheetsSenkron: nowTime },
+            auditLogs: appendTenantLog(
+              t,
+              "senkronla",
+              `${records.length} kayıt Google E-Tabloya aktarıldı`
+            ),
+          }),
+          { islem: "senkronla", detay: `${records.length} kayıt Google E-Tabloya aktarıldı` }
+        );
         showToast(res.message || "Google E-Tablo senkronize edildi!", "success");
       } else {
         showToast(res.error || "Google E-Tablo senkronu başarısız.", "error");
@@ -626,8 +762,16 @@ export default function StokNetApp() {
     }
   };
 
-  // User Management handlers
+  // User Management handlers (enforces max users limit)
   const handleAddUser = (ad: string, pin: string, rol: UserRole) => {
+    if (!activeTenant) return;
+    if (users.length >= activeTenant.limitler.maksKullanici) {
+      showToast(
+        `Plan kullanıcı limitine ulaştınız (${activeTenant.limitler.maksKullanici} kullanıcı).`,
+        "error"
+      );
+      return;
+    }
     const item: UserItem = {
       id: `u_${Date.now()}`,
       ad,
@@ -635,7 +779,7 @@ export default function StokNetApp() {
       rol,
       aktif: true,
     };
-    setUsers((prev) => [...prev, item]);
+    mutateTenant((t) => ({ ...t, users: [...t.users, item] }));
     showToast(`Kullanıcı eklendi: ${ad}`, "success");
   };
 
@@ -647,16 +791,18 @@ export default function StokNetApp() {
       if (nextPin !== null) showToast("PIN en az 4 karakter olmalıdır.", "error");
       return;
     }
-    setUsers((prev) =>
-      prev.map((u) => (u.id === userId ? { ...u, pin: nextPin.trim() } : u))
-    );
+    mutateTenant((t) => ({
+      ...t,
+      users: t.users.map((u) => (u.id === userId ? { ...u, pin: nextPin.trim() } : u)),
+    }));
     showToast(`${target.ad} PIN güncellendi.`, "success");
   };
 
   const handleToggleUserActive = (userId: string) => {
-    setUsers((prev) =>
-      prev.map((u) => (u.id === userId ? { ...u, aktif: !u.aktif } : u))
-    );
+    mutateTenant((t) => ({
+      ...t,
+      users: t.users.map((u) => (u.id === userId ? { ...u, aktif: !u.aktif } : u)),
+    }));
   };
 
   const handleSwitchUser = (user: UserItem) => {
@@ -671,14 +817,86 @@ export default function StokNetApp() {
     showToast(`Aktif kullanıcı: ${user.ad}`, "success");
   };
 
-  // Navigation helpers for Wizard
+  const handleSelectTenant = (tenant: Tenant) => {
+    setActiveTenantId(tenant.id);
+    setActiveUserId(tenant.users[0]?.id || DEFAULT_USERS[0].id);
+    setDraft(EMPTY_DRAFT);
+    setStep(1);
+    setTenantPickerOpen(false);
+    showToast(`Firma değiştirildi: ${tenant.ad}`, "info");
+  };
+
   const goPrevStep = () => setStep((s) => (s > 1 ? ((s - 1) as WizardStep) : 1));
   const goNextStep = () => setStep((s) => (s < 6 ? ((s + 1) as WizardStep) : 6));
 
-  if (!mounted) {
+  if (!mounted || !db || !activeTenant || !settings) {
     return (
       <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center">
         <Loader2 className="w-8 h-8 text-[#1e4b75] animate-spin" />
+      </main>
+    );
+  }
+
+  // Global Maintenance Mode Screen
+  if (db.maintenanceMode) {
+    return (
+      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-lg p-6 max-w-md w-full text-center flex flex-col items-center gap-3">
+          <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
+            <Wrench className="w-7 h-7" />
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">Sistem Bakım Modunda</h1>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            StokNet SaaS platformu şu anda yönetici tarafından bakım moduna alınmıştır. Kısa süre
+            içinde yeniden erişime açılacaktır.
+          </p>
+          <Link
+            href="/super-admin"
+            className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-semibold transition-all"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            Süper Admin Paneli
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  // Suspended Tenant Screen
+  if (activeTenant.durum === "Askıda") {
+    return (
+      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-red-200 shadow-lg p-6 max-w-md w-full text-center flex flex-col items-center gap-3">
+          <div className="w-14 h-14 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center">
+            <Lock className="w-7 h-7" />
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">Firma Hesabı Askıya Alındı</h1>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            <strong>{activeTenant.ad}</strong> çalışma alanı şu anda <strong>Askıda</strong>{" "}
+            durumundadır. Erişimi yeniden açmak için sistem yöneticinizle iletişime geçin.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
+            {db.tenants.filter((t) => t.durum !== "Askıda").length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const firstActive = db.tenants.find((t) => t.durum !== "Askıda");
+                  if (firstActive) handleSelectTenant(firstActive);
+                }}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold cursor-pointer"
+              >
+                Aktif Firmaya Geç
+              </button>
+            )}
+            <Link
+              href="/super-admin"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-semibold"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Süper Admin Paneli
+            </Link>
+          </div>
+        </div>
       </main>
     );
   }
@@ -762,19 +980,85 @@ export default function StokNetApp() {
         </div>
       )}
 
+      {/* Tenant Switcher Modal */}
+      {tenantPickerOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 bg-[#1e4b75] text-white">
+              <span className="font-semibold text-sm flex items-center gap-2">
+                <Building2 className="w-4 h-4" />
+                Firma / Çalışma Alanı Seç
+              </span>
+              <button
+                type="button"
+                onClick={() => setTenantPickerOpen(false)}
+                className="p-1 rounded-lg hover:bg-white/15"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-3 flex flex-col gap-2 max-h-[65dvh] overflow-y-auto">
+              {db.tenants.map((t) => {
+                const isCurrent = t.id === activeTenant.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => handleSelectTenant(t)}
+                    className={`w-full p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                      isCurrent
+                        ? "border-[#1e4b75] bg-[#eef5fc]"
+                        : "border-slate-200 bg-white hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm text-slate-900 truncate">{t.ad}</div>
+                      <div className="text-xs text-slate-500">
+                        {t.plan} · {t.records.length} ürün · {t.durum}
+                      </div>
+                    </div>
+                    {isCurrent && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#1e4b75] text-white text-[10px] font-bold shrink-0">
+                        Seçili
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              <Link
+                href="/super-admin"
+                className="mt-1 w-full h-11 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-bold flex items-center justify-center gap-2"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                Süper Admin Paneli (Tüm Firmaları Yönet)
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* QR Modal */}
-      <QrCodeModal open={qrModalOpen} url={appUrl} onClose={() => setQrModalOpen(false)} />
+      <QrCodeModal open={qrModalOpen} url={tenantQrUrl} onClose={() => setQrModalOpen(false)} />
 
       {/* Label Print Modal */}
       <LabelPrintModal records={printRecords} onClose={() => setPrintRecords([])} />
 
+      {/* Global Announcement Banner (Set by Super Admin) */}
+      {db.globalAnnouncement.trim() && (
+        <div className="bg-amber-400 text-slate-950 px-3 py-1.5 text-xs font-semibold text-center flex items-center justify-center gap-2 no-print">
+          <Megaphone className="w-3.5 h-3.5 shrink-0" />
+          <span>{db.globalAnnouncement}</span>
+        </div>
+      )}
+
       {/* =====================================================================
-          TOP NAVY HEADER BAR (Matches reference screenshots)
+          TOP NAVY HEADER BAR
           ===================================================================== */}
       <header className="sticky top-0 z-30 bg-[#1e4b75] text-white shadow-sm safe-top no-print">
         <div className="max-w-xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
           {/* Left: User + Status Pill */}
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
               onClick={() => setActiveTab("sistem")}
@@ -784,26 +1068,37 @@ export default function StokNetApp() {
             </button>
 
             {draft.editingId !== null ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#f5b800] text-slate-900 text-xs font-bold shadow-xs truncate">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#f5b800] text-slate-900 text-xs font-bold shadow-xs truncate">
                 <Pencil className="w-3 h-3 shrink-0" />
                 Düzenleniyor: #{draft.editingId}
               </span>
             ) : (
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/15 text-white/95 text-xs font-medium shrink-0">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/15 text-white/95 text-xs font-medium shrink-0">
                 Yeni satır
               </span>
             )}
           </div>
 
-          {/* Center: QR Button */}
-          <button
-            type="button"
-            onClick={() => setQrModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-xs font-semibold active:scale-95 transition-all shrink-0 cursor-pointer"
-          >
-            <QrCode className="w-3.5 h-3.5" />
-            QR
-          </button>
+          {/* Center: QR + Super Admin Shortcut */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setQrModalOpen(true)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              QR
+            </button>
+
+            <Link
+              href="/super-admin"
+              title="Süper Admin Paneli"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-200 text-xs font-semibold active:scale-95 transition-all"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Admin</span>
+            </Link>
+          </div>
 
           {/* Right: Live Dot + Total / Today Counter */}
           <div className="flex items-center gap-1.5 text-xs text-white/90 font-medium shrink-0">
@@ -815,31 +1110,38 @@ export default function StokNetApp() {
         </div>
       </header>
 
-      {/* Active Session Mini Pill Bar */}
-      <div className="max-w-xl w-full mx-auto px-3 pt-2 pb-1 no-print">
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/90 border border-[#1e4b75]/25 text-[#1e4b75] text-xs font-medium shadow-2xs">
-          <User className="w-3.5 h-3.5" />
-          <span>
+      {/* Active Tenant + Session Mini Pill Bar */}
+      <div className="max-w-xl w-full mx-auto px-3 pt-2 pb-1 flex items-center justify-between gap-2 no-print">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/90 border border-[#1e4b75]/25 text-[#1e4b75] text-xs font-medium shadow-2xs truncate">
+          <User className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">
             {activeUser.ad} #{displayRowNumber}
             {activeTab === "giris" ? ` · ${currentStepLabel}` : ""}
           </span>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setTenantPickerOpen(true)}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-[#1e4b75]/40 text-slate-700 text-xs font-semibold shadow-2xs truncate max-w-[55%] cursor-pointer"
+        >
+          <Building2 className="w-3.5 h-3.5 text-[#1e4b75] shrink-0" />
+          <span className="truncate">{activeTenant.ad}</span>
+          <span className="px-1.5 py-0.2 rounded bg-slate-100 text-[10px] text-slate-600 shrink-0">
+            {activeTenant.plan}
+          </span>
+        </button>
       </div>
 
       {/* =====================================================================
           MAIN CONTENT AREA
           ===================================================================== */}
       <main className="flex-1 max-w-xl w-full mx-auto px-3 pt-1 no-print">
-        {/* -------------------------------------------------------------------
-            TAB 1: GİRİŞ (6-Step Stock Entry Wizard)
-            ------------------------------------------------------------------- */}
+        {/* TAB 1: GİRİŞ (6-Step Stock Entry Wizard) */}
         {activeTab === "giris" && (
           <div className="flex flex-col pb-40">
             {/* 6-Step Progress Bar */}
-            <nav
-              aria-label="Adımlar"
-              className="grid grid-cols-6 gap-1 mb-3 bg-[#eff3f7] pt-1"
-            >
+            <nav aria-label="Adımlar" className="grid grid-cols-6 gap-1 mb-3 bg-[#eff3f7] pt-1">
               {STEP_META.map((s) => {
                 const isActive = step === s.num;
                 const isDone = step > s.num;
@@ -1050,7 +1352,6 @@ export default function StokNetApp() {
                   />
                 </div>
 
-                {/* Product Photo Preview if attached */}
                 {draft.fotograf && (
                   <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-slate-300">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1280,7 +1581,6 @@ export default function StokNetApp() {
                   />
                 </div>
 
-                {/* Live Margin Preview */}
                 {(() => {
                   const buy = parsePrice(draft.alisFiyati);
                   const sell = parsePrice(draft.satisFiyati);
@@ -1417,25 +1717,21 @@ export default function StokNetApp() {
           </div>
         )}
 
-        {/* -------------------------------------------------------------------
-            TAB 2: KAYITLAR
-            ------------------------------------------------------------------- */}
+        {/* TAB 2: KAYITLAR */}
         {activeTab === "kayitlar" && (
           <RecordsTab
             records={records}
             onExportExcel={handleExportExcel}
-            onPrintLabels={(items) => setPrintRecords(items)}
+            onPrintLabels={handlePrintLabels}
             onEditRecord={handleEditRecord}
             onDeleteRecord={handleDeleteRecord}
           />
         )}
 
-        {/* -------------------------------------------------------------------
-            TAB 3: SİSTEM
-            ------------------------------------------------------------------- */}
+        {/* TAB 3: SİSTEM */}
         {activeTab === "sistem" && (
           <SystemTab
-            appUrl={appUrl}
+            appUrl={tenantQrUrl}
             totalCount={records.length}
             todayCount={todayCount}
             hasDraft={hasDraft}
@@ -1460,9 +1756,7 @@ export default function StokNetApp() {
         )}
       </main>
 
-      {/* =====================================================================
-          FIXED WIZARD ACTION BAR (Only visible on Giriş tab, above bottom nav)
-          ===================================================================== */}
+      {/* FIXED WIZARD ACTION BAR */}
       {activeTab === "giris" && (
         <div className="fixed bottom-[62px] left-0 right-0 z-20 bg-[#eff3f7]/95 backdrop-blur-sm border-t border-slate-200/80 px-3 py-2.5 no-print">
           <div className="max-w-xl mx-auto flex items-center gap-2">
@@ -1515,9 +1809,7 @@ export default function StokNetApp() {
         </div>
       )}
 
-      {/* =====================================================================
-          BOTTOM FIXED 3-TAB NAVIGATION BAR (Giriş | Kayıtlar | Sistem)
-          ===================================================================== */}
+      {/* BOTTOM FIXED 3-TAB NAVIGATION BAR */}
       <footer className="fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 safe-bottom no-print">
         <div className="max-w-xl mx-auto grid grid-cols-3 h-[62px]">
           <button
