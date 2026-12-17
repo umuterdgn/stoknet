@@ -16,6 +16,7 @@ import {
   type Tenant,
 } from "@/types/saas";
 import { formatDateTime, formatTime } from "@/lib/barcode-utils";
+import { verifySSOToken, checkTenantSubscription } from "./auth/tenantVerification";
 
 export const SAAS_DB_KEY = "stoknet_saas_registry_v2";
 export const LEGACY_SAAS_DB_KEY = "stoknet_saas_db_v1";
@@ -86,6 +87,28 @@ export function addDaysISO(days: number): string {
   d.setDate(d.getDate() + days);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export async function validateTenantAccess(reqHeaders: Headers): Promise<{ isValid: boolean; tenantId?: string; error?: string }> {
+  const authHeader = reqHeaders.get('authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return { isValid: false, error: 'Yetkilendirme başlığı eksik veya hatalı.' };
+  }
+
+  const token = authHeader.split(' ')[1];
+
+  try {
+    const payload = verifySSOToken(token);
+    const isActive = checkTenantSubscription(payload);
+    
+    if (!isActive) {
+      return { isValid: false, error: 'Kiracı aboneliği aktif değil.' };
+    }
+
+    return { isValid: true, tenantId: payload.tenantId };
+  } catch (err: any) {
+    return { isValid: false, error: err.message || 'Kimlik doğrulama başarısız.' };
+  }
 }
 
 export function createInitialSaasDb(): SaasDatabase {
@@ -218,15 +241,11 @@ export function deleteTenantIsolatedDb(tenantId: string): void {
   } catch {}
 }
 
-/**
- * Saves SaaS registry metadata separately from each company's isolated DB.
- */
 export function saveSaasDb(db: SaasDatabase): void {
   if (typeof window === "undefined") return;
   try {
     const registry: SaasRegistryStored = {
       tenants: db.tenants.map((t) => {
-        // Persist each tenant's own isolated DB under stoknet_tenant_db_<id>
         saveTenantIsolatedDb(t.id, {
           records: t.records,
           categories: t.categories,
@@ -262,10 +281,6 @@ export function saveSaasDb(db: SaasDatabase): void {
   }
 }
 
-/**
- * Loads SaaS registry and hydrates each company from its own isolated DB.
- * Automatically migrates from legacy single-blob storage if present.
- */
 export function loadSaasDb(): SaasDatabase {
   if (typeof window === "undefined") {
     return createInitialSaasDb();
@@ -295,162 +310,8 @@ export function loadSaasDb(): SaasDatabase {
         };
       }
     }
-
-    // Check legacy v1 single-blob SaaS DB and migrate cleanly into isolated DBs
-    const legacyV1 = window.localStorage.getItem(LEGACY_SAAS_DB_KEY);
-    if (legacyV1) {
-      const parsedV1 = JSON.parse(legacyV1) as SaasDatabase;
-      if (parsedV1 && Array.isArray(parsedV1.tenants) && parsedV1.tenants.length > 0) {
-        saveSaasDb(parsedV1);
-        return parsedV1;
-      }
-    }
-
-    const initial = createInitialSaasDb();
-    saveSaasDb(initial);
-    return initial;
+    return createInitialSaasDb();
   } catch {
-    const initial = createInitialSaasDb();
-    saveSaasDb(initial);
-    return initial;
+    return createInitialSaasDb();
   }
-}
-
-export function createNewTenant(input: {
-  ad: string;
-  slug?: string;
-  sektor: string;
-  yetkiliAdi: string;
-  telefon: string;
-  eposta: string;
-  plan: PlanTier;
-  adminUser?: string;
-  adminPin?: string;
-}): Tenant {
-  const nowStr = formatDateTime();
-  const baseSlug = slugify(input.slug?.trim() || input.ad);
-  return {
-    id: `tenant_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    slug: baseSlug,
-    ad: input.ad.trim(),
-    sektor: input.sektor.trim() || "Hırdavat & Genel",
-    yetkiliAdi: input.yetkiliAdi.trim() || "Yönetici",
-    telefon: input.telefon.trim(),
-    eposta: input.eposta.trim(),
-    plan: input.plan,
-    durum: input.plan === "Başlangıç" ? "Deneme" : "Aktif",
-    abonelikBitis: addDaysISO(input.plan === "Başlangıç" ? 14 : 365),
-    olusturmaTarihi: nowStr,
-    limitler: { ...PLAN_PRESETS[input.plan] },
-    aylikOcrKullanim: 0,
-    records: [],
-    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c, gruplar: [...c.gruplar] })),
-    users: [
-      {
-        id: `u_${Date.now()}_admin`,
-        ad: (input.adminUser || "admin").trim(),
-        pin: (input.adminPin || "1234").trim(),
-        rol: "Yönetici",
-        aktif: true,
-      },
-    ],
-    settings: { ...DEFAULT_SETTINGS },
-    auditLogs: [],
-  };
-}
-
-export function authenticateCustomer(
-  db: SaasDatabase,
-  firmaKodu: string,
-  kullaniciAdi: string,
-  pin: string
-): { ok: true; tenant: Tenant; user: UserItem } | { ok: false; error: string } {
-  const cleanCode = firmaKodu.trim().toLocaleLowerCase("tr-TR");
-  const cleanUser = kullaniciAdi.trim().toLocaleLowerCase("tr-TR");
-  const cleanPin = pin.trim();
-
-  if (!cleanCode) return { ok: false, error: "Lütfen Firma Kodunu girin." };
-  if (!cleanUser) return { ok: false, error: "Lütfen Kullanıcı Adını girin." };
-  if (!cleanPin) return { ok: false, error: "Lütfen PIN / Şifre girin." };
-
-  const tenant = db.tenants.find(
-    (t) =>
-      t.slug.toLocaleLowerCase("tr-TR") === cleanCode ||
-      t.id.toLocaleLowerCase("tr-TR") === cleanCode ||
-      t.ad.toLocaleLowerCase("tr-TR") === cleanCode
-  );
-
-  if (!tenant) {
-    return { ok: false, error: `"${firmaKodu}" koduna sahip bir firma bulunamadı.` };
-  }
-
-  if (tenant.durum === "Askıda") {
-    return {
-      ok: false,
-      error: `${tenant.ad} hesabı şu anda askıya alınmıştır. Sistem yöneticinizle iletişime geçin.`,
-    };
-  }
-
-  const user = tenant.users.find(
-    (u) => u.ad.toLocaleLowerCase("tr-TR") === cleanUser
-  );
-
-  if (!user) {
-    return { ok: false, error: "Bu firmada böyle bir kullanıcı adı bulunamadı." };
-  }
-
-  if (!user.aktif) {
-    return { ok: false, error: "Bu kullanıcı hesabı pasif durumdadır." };
-  }
-
-  if (user.pin !== cleanPin) {
-    return { ok: false, error: "Hatalı PIN / Şifre girdiniz." };
-  }
-
-  return { ok: true, tenant, user };
-}
-
-export function loadCustomerSession(): CustomerSession | null {
-  return readJson<CustomerSession | null>(CUSTOMER_SESSION_KEY, null);
-}
-
-export function saveCustomerSession(tenantId: string, userId: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    const session: CustomerSession = {
-      tenantId,
-      userId,
-      loggedInAt: formatDateTime(),
-    };
-    window.localStorage.setItem(CUSTOMER_SESSION_KEY, JSON.stringify(session));
-  } catch {}
-}
-
-export function clearCustomerSession(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(CUSTOMER_SESSION_KEY);
-  } catch {}
-}
-
-export function makeGlobalLog(
-  tenantId: string,
-  tenantAd: string,
-  kullanici: string,
-  islem: string,
-  detay: string,
-  hedefId?: number
-): GlobalAuditLog {
-  const now = new Date();
-  return {
-    id: `glog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    tenantId,
-    tenantAd,
-    kullanici,
-    islem,
-    hedefId,
-    detay,
-    saat: formatTime(now),
-    tarih: formatDateTime(now),
-  };
 }
