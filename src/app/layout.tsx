@@ -1,41 +1,21 @@
-import type { Metadata, Viewport } from "next";
-import "./globals.css";
+import type { Metadata } from 'next';
+import './globals.css';
 
 export const metadata: Metadata = {
-  title: "StokNet | Hızlı Stok Giriş & Envanter Sistemi",
-  description: "Barkod, OCR, Excel ve Google E-Tablolar entegreli mobil stok giriş sistemi",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "default",
-    title: "StokNet",
-  },
-  icons: {
-    icon: "/icon-192.svg",
-    apple: "/icon-192.svg",
-  },
-};
-
-export const viewport: Viewport = {
-  width: "device-width",
-  initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
-  viewportFit: "cover",
-  themeColor: "#1e4b75",
+  title: 'StokNet | Nexa Holding',
+  description: 'Hızlı katalog ve envanter otomasyonu',
 };
 
 export default function RootLayout({
   children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+}:
+  { children: React.ReactNode }) {
   return (
-    <html lang="tr" className="bg-[#eff3f7]">
-      <body
-        suppressHydrationWarning
-        className="bg-[#eff3f7] text-slate-900 min-h-dvh flex flex-col font-sans antialiased selection:bg-[#1e4b75]/20 selection:text-[#1e4b75]"
-      >
-        {children}
+    <html lang="tr" className="dark">
+      <body className="bg-[#000000] text-[#F3F4F6] antialiased min-h-screen selection:bg-cyan-500 selection:text-black">
+        <main className="min-h-screen bg-[#0A0A0C]">
+          {children}
+        </main>
       </body>
     </html>
   );
