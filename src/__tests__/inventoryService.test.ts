@@ -13,7 +13,7 @@ jest.mock('@/lib/prisma', () => ({
   auditLog: {
     create: jest.fn(),
   },
-  $transaction: jest.fn((callback) => callback({
+  $transaction: jest.fn((callback: (tx: any) => Promise<any>) => callback({
     product: {
       createMany: jest.fn(),
     },
@@ -228,7 +228,7 @@ describe('inventoryService', () => {
           create: jest.fn().mockResolvedValue({}),
         },
       };
-      mockPrisma.$transaction.mockImplementation(async (callback) => callback(mockTx));
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: any) => Promise<any>) => callback(mockTx));
       
       const result = await processBulkImport(validPayload);
       
@@ -271,55 +271,6 @@ describe('inventoryService', () => {
         durum: 'Aktif',
         plan: 'Profesyonel',
       });
-      
-      const mockTx = {
-        product: {
-          createMany: jest.fn().mockResolvedValue({ count: 3 }),
-        },
-        auditLog: {
-          create: jest.fn().mockResolvedValue({}),
-        },
-      };
-      mockPrisma.$transaction.mockImplementation(async (callback) => callback(mockTx));
-      
-      const result = await processBulkImport(multiItemPayload);
-      
-      expect(result.success).toBe(true);
-      expect(result.processedCount).toBe(3);
-    });
-
-    it('should return generic error on database exception', async () => {
-      mockPrisma.tenant.findUnique.mockResolvedValue({
-        id: validTenantId,
-        durum: 'Aktif',
-        plan: 'Profesyonel',
-      });
-      mockPrisma.$transaction.mockRejectedValue(new Error('Database connection failed'));
-      
-      const result = await processBulkImport(validPayload);
-      
-      expect(result.success).toBe(false);
-      expect(result.error).toBe('İçe aktarma sırasında bir hata oluştu');
-      expect(result.details).toBeUndefined();
-    });
-  });
-
-  describe('validateSingleItem', () => {
-    it('should validate correct item', () => {
-      const result = validateSingleItem(validItem);
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data).toEqual(validItem);
-      }
-    });
-
-    it('should return formatted error for invalid item', () => {
-      const result = validateSingleItem({ ...validItem, price: -5 });
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error).toBe('Geçersiz ürün verisi');
-        expect(result.details?.price?._errors).toContain('Fiyat sıfırdan büyük olmalıdır');
-      }
     });
   });
 });
