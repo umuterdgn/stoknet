@@ -22,7 +22,7 @@ export function LabelPrintModal({ records, onClose }: LabelPrintModalProps) {
     <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 print:static print:inset-auto print:bg-white print:p-0">
       <div className="w-full max-w-lg max-h-[90dvh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden print:max-w-none print:max-h-none print:shadow-none print:border-0 print:rounded-none">
         {/* Modal Header (hidden in print) */}
-        <div className="flex items-center justify-between px-4 py-3 bg-[#1e4b75] text-white no-print">
+        <div className="flex items-center justify-between px-4 py-3 bg-[#141417] text-white border-b border-white/[0.08] no-print">
           <div className="font-semibold text-sm">
             Etiket Önizleme ({records.length} adet)
           </div>
@@ -30,7 +30,7 @@ export function LabelPrintModal({ records, onClose }: LabelPrintModalProps) {
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0A84FF] hover:bg-[#0070E0] text-white text-xs font-semibold transition-colors"
             >
               <Printer className="w-4 h-4" />
               Yazdır / PDF
@@ -67,7 +67,7 @@ export function LabelPrintModal({ records, onClose }: LabelPrintModalProps) {
                 <BarcodeSvg value={item.barkod} height={42} width={1.45} fontSize={11} />
               </div>
               {item.satisFiyati !== null && (
-                <div className="text-sm font-extrabold text-[#1e4b75] mt-0.5">
+                <div className="text-sm font-extrabold text-[#0A84FF] mt-0.5">
                   {formatPrice(item.satisFiyati)}
                 </div>
               )}

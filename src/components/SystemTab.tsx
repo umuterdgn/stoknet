@@ -141,13 +141,13 @@ export function SystemTab({
       />
 
       {/* Firma Oturum & İzole DB Kartı */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex items-center justify-between gap-3">
+      <section className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="font-bold text-sm text-slate-900 truncate">{tenantName}</div>
-          <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5 flex-wrap">
-            <span className="font-mono text-[#1e4b75] font-semibold">Kod: {tenantSlug}</span>
+          <div className="font-bold text-sm text-white truncate">{tenantName}</div>
+          <div className="text-[11px] text-[#8E8E93] flex items-center gap-1.5 mt-0.5 flex-wrap">
+            <span className="font-mono text-[#0A84FF] font-semibold">Kod: {tenantSlug}</span>
             <span>·</span>
-            <span className="inline-flex items-center gap-1 font-mono text-slate-500">
+            <span className="inline-flex items-center gap-1 font-mono text-[#8E8E93]">
               <Database className="w-3 h-3" /> {tenantDbKey}
             </span>
           </div>
@@ -155,7 +155,7 @@ export function SystemTab({
         <button
           type="button"
           onClick={onLogout}
-          className="h-9 px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          className="h-9 px-3 rounded-xl border border-[#FF453A]/30 bg-[#FF453A]/10 hover:bg-[#FF453A]/15 text-[#FF453A] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5" />
           Çıkış Yap
@@ -163,28 +163,28 @@ export function SystemTab({
       </section>
 
       {/* Card 1: Bağlantı & QR Kod + Veriler */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-4">
+      <section className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 flex flex-col gap-4">
         <div>
-          <h2 className="text-[15px] font-bold text-slate-900 mb-3">Bağlantı & QR Kod</h2>
+          <h2 className="text-[15px] font-bold text-white mb-3">Bağlantı & QR Kod</h2>
           <QrCodeBlock url={appUrl} />
         </div>
 
-        <div className="border-t border-slate-100 pt-3.5 flex flex-col gap-2">
-          <h3 className="text-[15px] font-bold text-slate-900">Veriler</h3>
-          <p className="text-sm text-slate-700">
+        <div className="border-t border-white/[0.06] pt-3.5 flex flex-col gap-2">
+          <h3 className="text-[15px] font-bold text-white">Veriler</h3>
+          <p className="text-sm text-[#E5E5EA]">
             Toplam kayıt: <strong>{totalCount}</strong> · Bugün: <strong>{todayCount}</strong> ·
             Taslak: <strong>{hasDraft ? 1 : 0}</strong>
           </p>
 
           {/* Excel status (Import + Export) */}
-          <div className="flex flex-col gap-2 text-xs text-slate-600 bg-slate-50 rounded-xl p-3 border border-slate-200/70">
+          <div className="flex flex-col gap-2 text-xs text-[#A1A1A6] bg-white/[0.04] rounded-xl p-3 border border-white/[0.08]">
             <div className="flex items-start gap-2">
-              <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <FileSpreadsheet className="w-4 h-4 text-[#30D158] shrink-0 mt-0.5" />
               <div>
-                <div className="font-semibold text-slate-800">
+                <div className="font-semibold text-white">
                   Excel: {settings.sonExcelGuncelleme ? `Güncel (${settings.sonExcelGuncelleme})` : "Hazır"} → {tenantSlug}-urunler.xlsx
                 </div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-[#8E8E93]">
                   Mevcut Excel listenizi içeri aktarabilir veya tüm stokları .xlsx olarak indirebilirsiniz.
                 </div>
               </div>
@@ -193,15 +193,15 @@ export function SystemTab({
               <button
                 type="button"
                 onClick={() => excelInputRef.current?.click()}
-                className="h-9 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-9 px-2.5 rounded-lg border border-white/[0.12] bg-[#141417] hover:bg-white/[0.08] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Upload className="w-3.5 h-3.5 text-[#1e4b75]" />
+                <Upload className="w-3.5 h-3.5 text-[#0A84FF]" />
                 Excel Yükle
               </button>
               <button
                 type="button"
                 onClick={onExportExcel}
-                className="h-9 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-9 px-2.5 rounded-lg bg-[#30D158] hover:bg-[#30D158]/90 text-[#0A0A0C] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 Excel İndir
@@ -210,26 +210,26 @@ export function SystemTab({
           </div>
 
           {/* Google Sheets status */}
-          <div className="flex items-start gap-2 text-xs text-slate-600 bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
+          <div className="flex items-start gap-2 text-xs text-[#A1A1A6] bg-white/[0.04] rounded-xl p-2.5 border border-white/[0.08]">
             <Cloud
               className={`w-4 h-4 shrink-0 mt-0.5 ${
-                sheetsConnected ? "text-emerald-600" : "text-slate-400"
+                sheetsConnected ? "text-[#30D158]" : "text-[#8E8E93]"
               }`}
             />
             <div>
-              <div className="font-semibold text-slate-800">
+              <div className="font-semibold text-white">
                 Google E-Tablo:{" "}
                 {sheetsConnected ? (
-                  <span className="text-emerald-700">
+                  <span className="text-[#30D158]">
                     Bağlı{settings.sonSheetsSenkron ? ` (${settings.sonSheetsSenkron})` : ""}
                   </span>
                 ) : (
-                  <span className="text-slate-500">
+                  <span className="text-[#8E8E93]">
                     Kapalı (Aşağıdaki 3 adımla bağlayın)
                   </span>
                 )}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-[11px] text-[#8E8E93] mt-0.5">
                 Üretilen barkod öneki: <strong>{settings.barkodOneki}</strong>
               </div>
             </div>
@@ -238,14 +238,14 @@ export function SystemTab({
       </section>
 
       {/* Card 2: Sistem & Google E-Tablolar Ayarları + 3 Adımlı Rehber */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4">
-        <h2 className="text-[15px] font-bold text-slate-900 mb-3">
+      <section className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4">
+        <h2 className="text-[15px] font-bold text-white mb-3">
           Sistem & Google E-Tablolar Ayarları
         </h2>
 
         {/* Guided 3-step Google Sheets connection box */}
-        <div className="mb-3.5 rounded-xl bg-[#eef5fc] border border-[#1e4b75]/20 p-3 text-xs text-slate-700 flex flex-col gap-1.5">
-          <div className="font-bold text-[#1e4b75]">Google E-Tablo Nasıl Bağlanır? (3 Adım)</div>
+        <div className="mb-3.5 rounded-xl bg-[#0A84FF]/10 border border-[#0A84FF]/20 p-3 text-xs text-[#E5E5EA] flex flex-col gap-1.5">
+          <div className="font-bold text-[#0A84FF]">Google E-Tablo Nasıl Bağlanır? (3 Adım)</div>
           <ol className="list-decimal list-inside space-y-1 text-[11px] leading-relaxed">
             <li>Google E-Tablolar&apos;da (sheets.google.com) yeni bir tablo oluşturun.</li>
             <li>
@@ -253,7 +253,7 @@ export function SystemTab({
               <strong>Düzenleyici (Editor)</strong> olarak ekleyin:
               {sheetsConfig?.serviceEmail ? (
                 <div className="mt-1 flex items-center gap-1.5">
-                  <code className="px-2 py-1 rounded bg-white border border-slate-200 font-mono text-[10px] text-slate-800 break-all flex-1">
+                  <code className="px-2 py-1 rounded bg-[#141417] border border-white/[0.08] font-mono text-[10px] text-white break-all flex-1">
                     {sheetsConfig.serviceEmail}
                   </code>
                   <button
@@ -265,14 +265,14 @@ export function SystemTab({
                         setTimeout(() => setCopiedEmail(false), 2000);
                       } catch {}
                     }}
-                    className="px-2 py-1 rounded bg-white border border-slate-300 text-[#1e4b75] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    className="px-2 py-1 rounded bg-[#141417] border border-white/[0.12] text-[#0A84FF] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
                   >
-                    {copiedEmail ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                    {copiedEmail ? <Check className="w-3 h-3 text-[#30D158]" /> : <Copy className="w-3 h-3" />}
                     {copiedEmail ? "Kopyalandı" : "Kopyala"}
                   </button>
                 </div>
               ) : (
-                <span className="text-red-600 font-semibold"> (.env.local servis hesabı eksik)</span>
+                <span className="text-[#FF453A] font-semibold"> (.env.local servis hesabı eksik)</span>
               )}
             </li>
             <li>
@@ -282,7 +282,7 @@ export function SystemTab({
         </div>
         <form onSubmit={handleSaveSettingsSubmit} className="flex flex-col gap-3">
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block text-xs font-medium text-[#A1A1A6] mb-1">
               Üretilen barkod öneki (GS1 mağaza içi: 200–299)
             </label>
             <input
@@ -291,12 +291,12 @@ export function SystemTab({
               maxLength={3}
               value={prefixInput}
               onChange={(e) => setPrefixInput(e.target.value.replace(/\D/g, ""))}
-              className="w-full h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+              className="w-full h-11 px-3 rounded-xl border border-white/[0.12] bg-[#141417] text-sm text-white focus:outline-none focus:border-[#0A84FF] focus:ring-2 focus:ring-[#0A84FF]/20"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block text-xs font-medium text-[#A1A1A6] mb-1">
               Google E-Tablo ID veya Bağlantısı (isteğe bağlı)
             </label>
             <input
@@ -304,12 +304,12 @@ export function SystemTab({
               value={sheetIdInput}
               onChange={(e) => setSheetIdInput(e.target.value)}
               placeholder="Tablo URL'si veya ID'si"
-              className="w-full h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+              className="w-full h-11 px-3 rounded-xl border border-white/[0.12] bg-[#141417] text-sm text-white placeholder:text-[#8E8E93] focus:outline-none focus:border-[#0A84FF] focus:ring-2 focus:ring-[#0A84FF]/20"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block text-xs font-medium text-[#A1A1A6] mb-1">
               Google E-Tablo Sayfa Adı
             </label>
             <input
@@ -317,30 +317,30 @@ export function SystemTab({
               value={sheetNameInput}
               onChange={(e) => setSheetNameInput(e.target.value)}
               placeholder="Ürünler"
-              className="w-full h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+              className="w-full h-11 px-3 rounded-xl border border-white/[0.12] bg-[#141417] text-sm text-white focus:outline-none focus:border-[#0A84FF] focus:ring-2 focus:ring-[#0A84FF]/20"
             />
           </div>
 
-          <div className="text-xs text-slate-600">
+          <div className="text-xs text-[#A1A1A6]">
             Servis hesabı anahtarı (
-            <code className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]">
+            <code className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#E5E5EA] font-mono text-[11px]">
               .env.local
             </code>
             ):{" "}
             {sheetsConfig?.hasServiceAccount ? (
-              <span className="font-bold text-emerald-700 inline-flex items-center gap-1">
+              <span className="font-bold text-[#30D158] inline-flex items-center gap-1">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Mevcut ({sheetsConfig.serviceEmailMasked})
               </span>
             ) : (
-              <strong className="text-slate-800">Yok</strong>
+              <strong className="text-white">Yok</strong>
             )}
           </div>
 
           <button
             type="submit"
             disabled={isSyncingSheets}
-            className="w-full h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
+            className="w-full h-12 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
           >
             {isSyncingSheets && <Loader2 className="w-4 h-4 animate-spin" />}
             Ayarları Kaydet & Senkronla
@@ -349,10 +349,10 @@ export function SystemTab({
       </section>
 
       {/* Card 3: Kullanıcılar */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
-        <h2 className="text-[15px] font-bold text-slate-900">Kullanıcılar</h2>
+      <section className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 flex flex-col gap-3">
+        <h2 className="text-[15px] font-bold text-white">Kullanıcılar</h2>
 
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-white/[0.06]">
           {users.map((u) => {
             const isCurrent = u.id === activeUser.id;
             return (
@@ -363,15 +363,15 @@ export function SystemTab({
                   disabled={!u.aktif}
                   className="flex items-center gap-2 text-left min-w-0 cursor-pointer disabled:opacity-50"
                 >
-                  <span className="font-bold text-sm text-slate-900 truncate">{u.ad}</span>
-                  <span className="text-xs text-slate-500">{u.rol}</span>
+                  <span className="font-bold text-sm text-white truncate">{u.ad}</span>
+                  <span className="text-xs text-[#8E8E93]">{u.rol}</span>
                   {isCurrent && (
-                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#30D158]/10 text-[#30D158] border border-[#30D158]/25 text-[10px] font-semibold">
                       <UserCheck className="w-3 h-3" /> Aktif
                     </span>
                   )}
                   {!u.aktif && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px]">
+                    <span className="px-1.5 py-0.5 rounded-full bg-white/[0.06] text-[#8E8E93] text-[10px]">
                       Pasif
                     </span>
                   )}
@@ -381,7 +381,7 @@ export function SystemTab({
                   <button
                     type="button"
                     onClick={() => onChangeUserPin(u.id)}
-                    className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium active:scale-95 transition-all cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-[#E5E5EA] text-xs font-medium active:scale-95 transition-all cursor-pointer"
                   >
                     PIN
                   </button>
@@ -389,7 +389,7 @@ export function SystemTab({
                     type="button"
                     onClick={() => onToggleUserActive(u.id)}
                     disabled={isCurrent}
-                    className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                    className="px-2.5 py-1 rounded-lg border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-[#E5E5EA] text-xs font-medium active:scale-95 transition-all cursor-pointer disabled:opacity-40"
                   >
                     {u.aktif ? "Pasif yap" : "Aktif yap"}
                   </button>
@@ -399,14 +399,14 @@ export function SystemTab({
           })}
         </div>
 
-        <form onSubmit={handleAddUserSubmit} className="flex flex-col gap-2.5 pt-2 border-t border-slate-100">
+        <form onSubmit={handleAddUserSubmit} className="flex flex-col gap-2.5 pt-2 border-t border-white/[0.06]">
           <div className="grid grid-cols-2 gap-2">
             <input
               type="text"
               value={newUserName}
               onChange={(e) => setNewUserName(e.target.value)}
               placeholder="Ad"
-              className="h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75]"
+              className="h-11 px-3 rounded-xl border border-white/[0.12] bg-[#141417] text-sm text-white placeholder:text-[#8E8E93] focus:outline-none focus:border-[#0A84FF]"
             />
             <input
               type="password"
@@ -414,21 +414,21 @@ export function SystemTab({
               value={newUserPin}
               onChange={(e) => setNewUserPin(e.target.value)}
               placeholder="PIN (min 4)"
-              className="h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75]"
+              className="h-11 px-3 rounded-xl border border-white/[0.12] bg-[#141417] text-sm text-white placeholder:text-[#8E8E93] focus:outline-none focus:border-[#0A84FF]"
             />
           </div>
           <select
             value={newUserRole}
             onChange={(e) => setNewUserRole(e.target.value as UserRole)}
-            className="h-11 px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#1e4b75]"
+            className="h-11 px-3 rounded-xl border border-white/[0.12] bg-[#141417] text-sm text-white focus:outline-none focus:border-[#0A84FF]"
           >
             <option value="Personel">Personel</option>
             <option value="Yönetici">Yönetici</option>
           </select>
-          {userFormErr && <p className="text-xs text-red-600">{userFormErr}</p>}
+          {userFormErr && <p className="text-xs text-[#FF453A]">{userFormErr}</p>}
           <button
             type="submit"
-            className="w-full h-11 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white font-semibold text-sm active:scale-[0.99] transition-all cursor-pointer"
+            className="w-full h-11 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white font-semibold text-sm active:scale-[0.99] transition-all cursor-pointer"
           >
             Ekle
           </button>
@@ -436,26 +436,26 @@ export function SystemTab({
       </section>
 
       {/* Card 4: Kategoriler & Gruplar */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
-        <h2 className="text-[15px] font-bold text-slate-900">Kategoriler & Gruplar</h2>
+      <section className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 flex flex-col gap-3">
+        <h2 className="text-[15px] font-bold text-white">Kategoriler & Gruplar</h2>
 
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-white/[0.06]">
           {categories.map((cat) => (
             <div key={cat.id} className="py-3 first:pt-0 flex flex-col gap-2">
               <div className="flex items-center flex-wrap gap-2">
-                <span className="font-bold text-sm text-slate-900">{cat.ad}</span>
+                <span className="font-bold text-sm text-white">{cat.ad}</span>
                 <button
                   type="button"
                   onClick={() => onRenameCategory(cat.id)}
                   aria-label="Kategoriyi düzenle"
-                  className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-amber-500 active:scale-95 transition-all cursor-pointer"
+                  className="p-1.5 rounded-lg border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-[#FF9F0A] active:scale-95 transition-all cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onAddGroup(cat.id)}
-                  className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-[#E5E5EA] text-xs font-medium inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" /> Grup
                 </button>
@@ -467,10 +467,10 @@ export function SystemTab({
                     key={grp}
                     type="button"
                     onClick={() => onRenameGroup(cat.id, grp)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] text-[#E5E5EA] text-xs cursor-pointer"
                   >
                     <span>{grp}</span>
-                    <Pencil className="w-3 h-3 text-amber-500" />
+                    <Pencil className="w-3 h-3 text-[#FF9F0A]" />
                   </button>
                 ))}
               </div>
@@ -481,40 +481,40 @@ export function SystemTab({
         <button
           type="button"
           onClick={onAddCategory}
-          className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
+          className="w-full h-11 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
         >
           <Plus className="w-4 h-4" /> Yeni kategori
         </button>
       </section>
 
       {/* Card 5: Son İşlem Kayıtları */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-2">
-        <h2 className="text-[15px] font-bold text-slate-900 mb-1">Son İşlem Kayıtları</h2>
+      <section className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 flex flex-col gap-2">
+        <h2 className="text-[15px] font-bold text-white mb-1">Son İşlem Kayıtları</h2>
 
         {auditLogs.length === 0 ? (
-          <p className="text-xs text-slate-400">Henüz işlem kaydı bulunmuyor.</p>
+          <p className="text-xs text-[#8E8E93]">Henüz işlem kaydı bulunmuyor.</p>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-white/[0.06]">
             {auditLogs.slice(0, 25).map((log) => (
               <div key={log.id} className="py-2 flex items-start justify-between gap-2 text-xs">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center flex-wrap gap-1.5">
-                    <strong className="text-slate-800">{log.kullanici}</strong>
-                    <span className="text-slate-400">·</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#eef2ff] text-slate-700 font-mono text-[11px]">
+                    <strong className="text-white">{log.kullanici}</strong>
+                    <span className="text-[#8E8E93]">·</span>
+                    <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#E5E5EA] font-mono text-[11px]">
                       {log.islem}
                     </span>
                     {log.hedefId !== undefined && (
-                      <span className="text-slate-500 font-mono">#id:{log.hedefId}</span>
+                      <span className="text-[#8E8E93] font-mono">#id:{log.hedefId}</span>
                     )}
                   </div>
                   {log.detay && (
-                    <div className="text-slate-500 font-mono text-[11px] mt-0.5 break-all">
+                    <div className="text-[#8E8E93] font-mono text-[11px] mt-0.5 break-all">
                       {log.detay}
                     </div>
                   )}
                 </div>
-                <span className="text-slate-400 font-mono text-[11px] shrink-0">{log.saat}</span>
+                <span className="text-[#8E8E93] font-mono text-[11px] shrink-0">{log.saat}</span>
               </div>
             ))}
           </div>

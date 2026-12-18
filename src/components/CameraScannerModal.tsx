@@ -17,10 +17,10 @@ export default function CameraScannerModal() {
       aria-label="Kamera Tarayici"
     >
       <div
-        className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl border border-white/[0.08]"
+        className="bg-[#141417] rounded-2xl p-6 max-w-md w-full shadow-2xl border border-white/[0.08]"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-bold text-[#0A0A0C] mb-4">Kamera Tarayici</h2>
+        <h2 className="text-lg font-bold text-white mb-4">Kamera Tarayici</h2>
         <div className="aspect-video bg-[#0A0A0C] rounded-xl overflow-hidden mb-4 relative">
           <video
             autoPlay

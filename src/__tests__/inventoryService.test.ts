@@ -25,7 +25,10 @@ jest.mock('@/lib/prisma', () => ({
 
 import prisma from '@/lib/prisma';
 
-const mockPrisma = prisma as jest.Mocked<typeof prisma>;
+const mockPrisma = prisma as unknown as {
+  tenant: { findUnique: jest.Mock };
+  $transaction: jest.Mock;
+};
 
 const validTenantId = '550e8400-e29b-41d4-a716-446655440000';
 const validItem = {
@@ -228,7 +231,7 @@ describe('inventoryService', () => {
           create: jest.fn().mockResolvedValue({}),
         },
       };
-      mockPrisma.$transaction.mockImplementation(async (callback) => callback(mockTx));
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback(mockTx));
       
       const result = await processBulkImport(validPayload);
       
@@ -280,7 +283,7 @@ describe('inventoryService', () => {
           create: jest.fn().mockResolvedValue({}),
         },
       };
-      mockPrisma.$transaction.mockImplementation(async (callback) => callback(mockTx));
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback(mockTx));
       
       const result = await processBulkImport(multiItemPayload);
       

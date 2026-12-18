@@ -157,10 +157,10 @@ export const LiveCameraBox = forwardRef<LiveCameraHandle, LiveCameraBoxProps>(
     }));
 
     return (
-      <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 shadow-inner">
+      <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden bg-[#0A0A0C] border border-white/[0.08] shadow-inner">
         {cameraError ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center text-slate-300 gap-2">
-            <CameraOff className="w-8 h-8 text-slate-400" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center text-[#A1A1A6] gap-2">
+            <CameraOff className="w-8 h-8 text-[#8E8E93]" />
             <p className="text-xs leading-relaxed max-w-[260px]">{cameraError}</p>
           </div>
         ) : (
@@ -181,8 +181,8 @@ export const LiveCameraBox = forwardRef<LiveCameraHandle, LiveCameraBoxProps>(
             aria-label="Fener"
             className={`absolute top-2.5 right-2.5 z-10 w-10 h-8 rounded-lg flex items-center justify-center shadow-md border transition-all active:scale-95 ${
               torchOn
-                ? "bg-amber-400 border-amber-500 text-slate-900"
-                : "bg-white/95 border-slate-200 text-[#1e4b75]"
+                ? "bg-[#FF9F0A] border-[#FF9F0A] text-[#0A0A0C]"
+                : "bg-[#141417]/95 border-white/[0.08] text-[#0A84FF]"
             }`}
           >
             <Flashlight className="w-4 h-4" />
@@ -192,8 +192,8 @@ export const LiveCameraBox = forwardRef<LiveCameraHandle, LiveCameraBoxProps>(
         {/* Overlay Frame matching reference screenshots */}
         {!cameraError && mode === "barcode" && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6">
-            <div className="relative w-full h-[38%] rounded-xl border-[2.5px] border-emerald-400 shadow-[0_0_0_9999px_rgba(0,0,0,0.22)]">
-              <div className="absolute left-1 right-1 bottom-[22%] h-[2px] bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.9)]" />
+            <div className="relative w-full h-[38%] rounded-xl border-[2.5px] border-[#30D158]/60 shadow-[0_0_0_9999px_rgba(0,0,0,0.22)]">
+              <div className="absolute left-1 right-1 bottom-[22%] h-[2px] bg-[#FF453A] shadow-[0_0_6px_rgba(255,69,58,0.9)]" />
             </div>
           </div>
         )}

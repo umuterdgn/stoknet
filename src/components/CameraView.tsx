@@ -263,15 +263,15 @@ export default function CameraView({ onCapture, isProcessing }: CameraViewProps)
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8">
           <div className="relative w-full max-w-xs aspect-square border border-white/10 rounded-2xl">
             {/* Reticle Corners (Gold) */}
-            <div className="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-amber-400/90 rounded-tl-lg" />
-            <div className="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-amber-400/90 rounded-tr-lg" />
-            <div className="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-amber-400/90 rounded-bl-lg" />
-            <div className="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-amber-400/90 rounded-br-lg" />
+            <div className="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-[#FF9F0A]/90 rounded-tl-lg" />
+            <div className="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-[#FF9F0A]/90 rounded-tr-lg" />
+            <div className="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-[#FF9F0A]/90 rounded-bl-lg" />
+            <div className="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-[#FF9F0A]/90 rounded-br-lg" />
 
             {/* Crosshair */}
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center">
-              <div className="w-4 h-[1px] bg-amber-400/40" />
-              <div className="h-4 w-[1px] bg-amber-400/40 absolute" />
+              <div className="w-4 h-[1px] bg-[#FF9F0A]/40" />
+              <div className="h-4 w-[1px] bg-[#FF9F0A]/40 absolute" />
             </div>
 
             <div className="absolute -bottom-8 left-0 right-0 text-center">
@@ -286,9 +286,9 @@ export default function CameraView({ onCapture, isProcessing }: CameraViewProps)
       {/* Camera Header */}
       <header className="relative z-20 flex items-center justify-between px-5 pt-safe pt-4 pb-3 bg-gradient-to-b from-black/90 via-black/50 to-transparent backdrop-blur-xs">
         <div className="flex items-center gap-2">
-          <div className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_8px_rgba(251,191,36,0.8)]" />
+          <div className="w-2.5 h-2.5 rounded-full bg-[#FF9F0A] animate-pulse shadow-[0_0_8px_rgba(10,132,255,0.8)]" />
           <span className="font-mono text-xs font-bold tracking-wider text-zinc-200">
-            STOK<span className="text-amber-400">NET</span>
+            STOK<span className="text-[#FF9F0A]">NET</span>
           </span>
           <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-zinc-900/90 border border-zinc-800 text-zinc-400">
             PWA
@@ -304,7 +304,7 @@ export default function CameraView({ onCapture, isProcessing }: CameraViewProps)
               aria-label="Fener Aç/Kapa"
               className={`p-3 rounded-full border transition-all active:scale-95 ${
                 torchOn
-                  ? "bg-amber-400 text-black border-amber-300 shadow-[0_0_15px_rgba(251,191,36,0.5)]"
+                  ? "bg-[#FF9F0A] text-black border-[#FF9F0A]/40 shadow-[0_0_15px_rgba(10,132,255,0.5)]"
                   : "bg-zinc-900/80 text-zinc-300 border-zinc-800 hover:border-zinc-700"
               }`}
             >
@@ -336,8 +336,8 @@ export default function CameraView({ onCapture, isProcessing }: CameraViewProps)
 
       {/* Camera Error Fallback Card */}
       {cameraError && (
-        <div className="relative z-30 mx-4 my-auto p-6 rounded-2xl bg-zinc-950/95 border border-red-500/30 text-center shadow-2xl backdrop-blur-md">
-          <AlertCircle className="w-12 h-12 text-amber-500 mx-auto mb-3" />
+        <div className="relative z-30 mx-4 my-auto p-6 rounded-2xl bg-zinc-950/95 border border-[#FF453A]/30 text-center shadow-2xl backdrop-blur-md">
+          <AlertCircle className="w-12 h-12 text-[#FF9F0A] mx-auto mb-3" />
           <h3 className="text-lg font-semibold text-white mb-2">Kamera Akışı Başlatılamadı</h3>
           <p className="text-xs text-zinc-400 mb-6 leading-relaxed">{cameraError}</p>
           <div className="flex flex-col gap-3">
@@ -351,7 +351,7 @@ export default function CameraView({ onCapture, isProcessing }: CameraViewProps)
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="w-full py-3.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm transition-all shadow-lg shadow-amber-500/20"
+              className="w-full py-3.5 px-4 rounded-xl bg-[#FF9F0A] hover:bg-[#FF9F0A]/90 text-[#0A0A0C] font-semibold text-sm transition-all shadow-lg shadow-[#FF9F0A]/20"
             >
               Cihazdan Fotoğraf Yükle
             </button>
@@ -366,20 +366,20 @@ export default function CameraView({ onCapture, isProcessing }: CameraViewProps)
             type="button"
             onClick={capturePhoto}
             disabled={isProcessing}
-            className="group relative w-full h-20 sm:h-22 rounded-3xl bg-zinc-900 border-2 border-amber-400/80 hover:border-amber-400 active:scale-[0.97] transition-all duration-150 flex items-center justify-center gap-4 shadow-[0_8px_32px_rgba(217,119,6,0.28)] overflow-hidden cursor-pointer disabled:opacity-50"
+            className="group relative w-full h-20 sm:h-22 rounded-3xl bg-zinc-900 border-2 border-[#FF9F0A]/80 hover:border-[#FF9F0A] active:scale-[0.97] transition-all duration-150 flex items-center justify-center gap-4 shadow-[0_8px_32px_rgba(10,132,255,0.28)] overflow-hidden cursor-pointer disabled:opacity-50"
           >
             {/* Subtle gold ambient glow background */}
-            <div className="absolute inset-0 bg-gradient-to-r from-amber-500/10 via-amber-400/20 to-amber-500/10 group-hover:from-amber-500/20 group-hover:to-amber-500/20 transition-colors" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#FF9F0A]/10 via-[#FF9F0A]/20 to-[#FF9F0A]/10 group-hover:from-[#FF9F0A]/20 group-hover:to-[#FF9F0A]/20 transition-colors" />
 
             {/* Shutter Button Ring Icon */}
-            <div className="relative flex items-center justify-center w-12 h-12 rounded-full border-2 border-amber-400 bg-amber-400/20 shadow-inner group-active:scale-90 transition-transform">
-              <div className="w-8 h-8 rounded-full bg-amber-400 flex items-center justify-center text-black">
+            <div className="relative flex items-center justify-center w-12 h-12 rounded-full border-2 border-[#FF9F0A] bg-[#FF9F0A]/20 shadow-inner group-active:scale-90 transition-transform">
+              <div className="w-8 h-8 rounded-full bg-[#FF9F0A] flex items-center justify-center text-black">
                 <Camera className="w-5 h-5 fill-black stroke-black" />
               </div>
             </div>
 
             {/* Button Text */}
-            <span className="relative text-xl sm:text-2xl font-black tracking-wider text-amber-300 font-mono uppercase drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
+            <span className="relative text-xl sm:text-2xl font-black tracking-wider text-[#FF9F0A] font-mono uppercase drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
               FOTOĞRAF ÇEK
             </span>
           </button>
