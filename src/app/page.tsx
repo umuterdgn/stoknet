@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, { Suspense, useState, useEffect, useRef, useMemo, useCallback } from "react";
 import Link from "next/link";
 import {
   Camera,
@@ -77,6 +77,7 @@ import { SystemTab } from "@/components/SystemTab";
 import { QrCodeModal } from "@/components/QrCodeModal";
 import { LabelPrintModal } from "@/components/LabelPrintModal";
 import { CustomerLoginScreen } from "@/components/CustomerLoginScreen";
+import { DashboardSkeleton, RecordsSkeleton } from "@/components/ui/StateVisualizer";
 
 type ActiveTab = "giris" | "kayitlar" | "sistem";
 type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
@@ -956,8 +957,8 @@ export default function StokNetApp() {
 
   if (!mounted || !db) {
     return (
-      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-[#1e4b75] animate-spin" />
+      <main className="min-h-dvh bg-black flex items-center justify-center">
+        <DashboardSkeleton />
       </main>
     );
   }
@@ -965,19 +966,19 @@ export default function StokNetApp() {
   // Global Maintenance Mode Screen
   if (db.maintenanceMode) {
     return (
-      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-lg p-6 max-w-md w-full text-center flex flex-col items-center gap-3">
-          <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
+      <main className="min-h-dvh bg-black flex items-center justify-center p-4">
+        <div className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-lg p-6 max-w-md w-full text-center flex flex-col items-center gap-3">
+          <div className="w-14 h-14 rounded-2xl bg-[#FF9F0A]/15 text-[#FF9F0A] flex items-center justify-center">
             <Wrench className="w-7 h-7" />
           </div>
-          <h1 className="text-xl font-bold text-slate-900">Sistem Bakım Modunda</h1>
-          <p className="text-sm text-slate-600 leading-relaxed">
+          <h1 className="text-xl font-bold text-white">Sistem Bakım Modunda</h1>
+          <p className="text-sm text-white/65 leading-relaxed">
             StokNet SaaS platformu şu anda yönetici tarafından bakım moduna alınmıştır. Kısa süre
             içinde yeniden erişime açılacaktır.
           </p>
           <Link
             href="/super-admin"
-            className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-semibold transition-all"
+            className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white text-sm font-semibold transition-all"
           >
             <ShieldCheck className="w-4 h-4" />
             Süper Admin Paneli
@@ -1001,13 +1002,13 @@ export default function StokNetApp() {
   // Suspended Tenant Screen
   if (activeTenant.durum === "Askıda") {
     return (
-      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl border border-red-200 shadow-lg p-6 max-w-md w-full text-center flex flex-col items-center gap-3">
-          <div className="w-14 h-14 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center">
+      <main className="min-h-dvh bg-black flex items-center justify-center p-4">
+        <div className="bg-[#141417] rounded-2xl border border-[#FF453A]/25 shadow-lg p-6 max-w-md w-full text-center flex flex-col items-center gap-3">
+          <div className="w-14 h-14 rounded-2xl bg-[#FF453A]/15 text-[#FF453A] flex items-center justify-center">
             <Lock className="w-7 h-7" />
           </div>
-          <h1 className="text-xl font-bold text-slate-900">Firma Hesabı Askıya Alındı</h1>
-          <p className="text-sm text-slate-600 leading-relaxed">
+          <h1 className="text-xl font-bold text-white">Firma Hesabı Askıya Alındı</h1>
+          <p className="text-sm text-white/65 leading-relaxed">
             <strong>{activeTenant.ad}</strong> çalışma alanı şu anda <strong>Askıda</strong>{" "}
             durumundadır. Erişimi yeniden açmak için sistem yöneticinizle iletişime geçin.
           </p>
@@ -1015,13 +1016,13 @@ export default function StokNetApp() {
             <button
               type="button"
               onClick={handleLogout}
-              className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold cursor-pointer"
+              className="px-4 py-2.5 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-sm font-semibold cursor-pointer"
             >
               Farklı Firma ile Giriş Yap
             </button>
             <Link
               href="/super-admin"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-semibold"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white text-sm font-semibold"
             >
               <ShieldCheck className="w-4 h-4" />
               Süper Admin Paneli
@@ -1036,7 +1037,7 @@ export default function StokNetApp() {
   const displayRowNumber = draft.editingId ?? nextRowId;
 
   return (
-    <div className="min-h-dvh bg-[#eff3f7] text-slate-900 flex flex-col">
+    <div className="min-h-dvh bg-black text-white flex flex-col">
       {/* Hidden File Inputs */}
       <input
         ref={barcodeFileRef}
@@ -1081,10 +1082,10 @@ export default function StokNetApp() {
         <div
           className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl shadow-lg border text-xs sm:text-sm font-semibold flex items-center gap-2 max-w-[92vw] no-print ${
             toast.type === "error"
-              ? "bg-red-600 text-white border-red-700"
+              ? "bg-[#FF453A] text-[#0A0A0C] border-[#FF453A]/60"
               : toast.type === "info"
-                ? "bg-[#1e4b75] text-white border-[#153654]"
-                : "bg-emerald-600 text-white border-emerald-700"
+                ? "bg-[#0A84FF] text-white border-[#0A84FF]/60"
+                : "bg-[#30D158] text-[#0A0A0C] border-[#30D158]/60"
           }`}
         >
           {toast.type === "error" ? (
@@ -1098,19 +1099,19 @@ export default function StokNetApp() {
 
       {/* OCR Loading Overlay (100% Free Local Web Worker OCR with live progress) */}
       {isOcrLoading && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="bg-white rounded-2xl p-6 shadow-2xl border border-slate-200 flex flex-col items-center gap-3 max-w-xs w-full text-center">
-            <Loader2 className="w-9 h-9 text-[#1e4b75] animate-spin" />
-            <div className="font-bold text-slate-900 text-sm">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="bg-[#141417] rounded-2xl p-6 shadow-2xl border border-white/[0.08] flex flex-col items-center gap-3 max-w-xs w-full text-center">
+            <Loader2 className="w-9 h-9 text-[#0A84FF] animate-spin" />
+            <div className="font-bold text-white text-sm">
               {ocrMessage || "Etiket okunuyor..."}
             </div>
-            <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+            <div className="w-full h-2 rounded-full bg-white/[0.08] overflow-hidden">
               <div
-                className="h-full bg-[#1e4b75] transition-all duration-200"
+                className="h-full bg-[#0A84FF] transition-all duration-200"
                 style={{ width: `${Math.max(8, ocrProgress)}%` }}
               />
             </div>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-[#8E8E93]">
               Cihaz içi ücretsiz yerel OCR (sınırsız · kotasız · sunucu beklemez)
             </p>
           </div>
@@ -1125,7 +1126,7 @@ export default function StokNetApp() {
 
       {/* Global Announcement Banner (Set by Super Admin) */}
       {db.globalAnnouncement.trim() && (
-        <div className="bg-amber-400 text-slate-950 px-3 py-1.5 text-xs font-semibold text-center flex items-center justify-center gap-2 no-print">
+        <div className="bg-[#FF9F0A] text-[#0A0A0C] px-3 py-1.5 text-xs font-semibold text-center flex items-center justify-center gap-2 no-print">
           <Megaphone className="w-3.5 h-3.5 shrink-0" />
           <span>{db.globalAnnouncement}</span>
         </div>
@@ -1134,7 +1135,7 @@ export default function StokNetApp() {
       {/* =====================================================================
           TOP NAVY HEADER BAR
           ===================================================================== */}
-      <header className="sticky top-0 z-30 bg-[#1e4b75] text-white shadow-sm safe-top no-print">
+      <header className="sticky top-0 z-30 bg-[#0A0A0C]/90 backdrop-blur-xl border-b border-white/[0.08] text-white safe-top no-print">
         <div className="max-w-xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
           {/* Left: User + Status Pill */}
           <div className="flex items-center gap-1.5 min-w-0">
@@ -1147,7 +1148,7 @@ export default function StokNetApp() {
             </button>
 
             {draft.editingId !== null ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#f5b800] text-slate-900 text-xs font-bold shadow-xs truncate">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0A84FF]/20 border border-[#0A84FF]/30 text-[#0A84FF] text-xs font-bold shadow-xs truncate">
                 <Pencil className="w-3 h-3 shrink-0" />
                 Düzenleniyor: #{draft.editingId}
               </span>
@@ -1163,7 +1164,7 @@ export default function StokNetApp() {
             <button
               type="button"
               onClick={() => setQrModalOpen(true)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
             >
               <QrCode className="w-3.5 h-3.5" />
               QR
@@ -1172,7 +1173,7 @@ export default function StokNetApp() {
             <Link
               href="/super-admin"
               title="Süper Admin Paneli"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-200 text-xs font-semibold active:scale-95 transition-all"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-[#0A84FF]/15 hover:bg-[#0A84FF]/25 border border-[#0A84FF]/30 text-[#0A84FF] text-xs font-semibold active:scale-95 transition-all"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Admin</span>
@@ -1181,7 +1182,7 @@ export default function StokNetApp() {
 
           {/* Right: Live Dot + Total / Today Counter */}
           <div className="flex items-center gap-1.5 text-xs text-white/90 font-medium shrink-0">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#30D158] shadow-[0_0_6px_rgba(48,209,88,0.9)]" />
             <span className="whitespace-nowrap">
               Toplam {records.length} · Bugün {todayCount}
             </span>
@@ -1191,7 +1192,7 @@ export default function StokNetApp() {
 
       {/* Active Tenant + Session Mini Pill Bar */}
       <div className="max-w-xl w-full mx-auto px-3 pt-2 pb-1 flex items-center justify-between gap-2 no-print">
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/90 border border-[#1e4b75]/25 text-[#1e4b75] text-xs font-medium shadow-2xs truncate">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#141417]/90 border border-[#0A84FF]/25 text-[#0A84FF] text-xs font-medium shadow-2xs truncate">
           <User className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">
             {activeUser.ad} #{displayRowNumber}
@@ -1200,8 +1201,8 @@ export default function StokNetApp() {
         </div>
 
         <div className="inline-flex items-center gap-1.5 max-w-[58%]">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 text-xs font-semibold shadow-2xs truncate">
-            <Building2 className="w-3.5 h-3.5 text-[#1e4b75] shrink-0" />
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#141417] border border-white/[0.08] text-white/80 text-xs font-semibold shadow-2xs truncate">
+            <Building2 className="w-3.5 h-3.5 text-[#0A84FF] shrink-0" />
             <span className="truncate">{activeTenant.ad}</span>
           </div>
           <button
@@ -1209,7 +1210,7 @@ export default function StokNetApp() {
             onClick={handleLogout}
             title="Çıkış Yap"
             aria-label="Çıkış Yap"
-            className="p-1.5 rounded-full bg-white border border-slate-200 hover:bg-red-50 hover:border-red-200 text-slate-500 hover:text-red-600 shadow-2xs cursor-pointer shrink-0"
+            className="p-1.5 rounded-full bg-[#141417] border border-white/[0.08] hover:bg-[#FF453A]/10 hover:border-[#FF453A]/25 text-[#8E8E93] hover:text-[#FF453A] shadow-2xs cursor-pointer shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" />
           </button>
@@ -1224,7 +1225,7 @@ export default function StokNetApp() {
         {activeTab === "giris" && (
           <div className="flex flex-col pb-40">
             {/* 6-Step Progress Bar */}
-            <nav aria-label="Adımlar" className="grid grid-cols-6 gap-1 mb-3 bg-[#eff3f7] pt-1">
+            <nav aria-label="Adımlar" className="grid grid-cols-6 gap-1 mb-3 bg-black pt-1">
               {STEP_META.map((s) => {
                 const isActive = step === s.num;
                 const isDone = step > s.num;
@@ -1235,10 +1236,10 @@ export default function StokNetApp() {
                     onClick={() => setStep(s.num)}
                     className={`flex flex-col items-center pb-1.5 border-b-[3px] transition-all cursor-pointer ${
                       isActive
-                        ? "border-[#1e4b75] text-[#1e4b75] font-bold"
+                        ? "border-[#0A84FF] text-[#0A84FF] font-bold"
                         : isDone
-                          ? "border-emerald-600 text-emerald-700 font-semibold"
-                          : "border-slate-300/80 text-slate-500 font-medium"
+                          ? "border-[#30D158] text-[#30D158] font-semibold"
+                          : "border-white/[0.12]/80 text-[#8E8E93] font-medium"
                     }`}
                   >
                     <span className="text-xs leading-tight">{s.num}</span>
@@ -1252,8 +1253,8 @@ export default function StokNetApp() {
 
             {/* STEP 1: BARKOD */}
             {step === 1 && (
-              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
-                <h1 className="text-lg font-bold text-[#1e4b75]">1. Barkod</h1>
+              <div className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 flex flex-col gap-3">
+                <h1 className="text-lg font-bold text-[#0A84FF]">1. Barkod</h1>
 
                 <LiveCameraBox
                   ref={barcodeCamRef}
@@ -1262,10 +1263,10 @@ export default function StokNetApp() {
                   onBarcodeDetected={handleBarcodeDetected}
                 />
 
-                <p className="text-xs text-slate-500">Barkodu kameraya gösterin...</p>
+                <p className="text-xs text-[#8E8E93]">Barkodu kameraya gösterin...</p>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  <label className="block text-xs font-semibold text-white/65 mb-1">
                     Barkod numarası
                   </label>
                   <div className="flex items-center gap-2">
@@ -1280,13 +1281,13 @@ export default function StokNetApp() {
                         }))
                       }
                       placeholder="Okunan / elle girilen barkod"
-                      className="flex-1 h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                      className="flex-1 h-12 px-3.5 rounded-xl border border-white/[0.12] bg-[#141417] text-sm text-white placeholder:text-[#8E8E93] focus:outline-none focus:border-[#0A84FF] focus:ring-2 focus:ring-[#0A84FF]/25"
                     />
                     <button
                       type="button"
                       onClick={() => barcodeCamRef.current?.flipCamera()}
                       aria-label="Kamerayı çevir"
-                      className="w-12 h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-[#1e4b75] active:scale-95 transition-all cursor-pointer shrink-0"
+                      className="w-12 h-12 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] flex items-center justify-center text-[#0A84FF] active:scale-95 transition-all cursor-pointer shrink-0"
                     >
                       <RefreshCw className="w-5 h-5" />
                     </button>
@@ -1296,9 +1297,9 @@ export default function StokNetApp() {
                 <button
                   type="button"
                   onClick={handleBarcodePhotoCapture}
-                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                  className="w-full h-11 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                 >
-                  <Camera className="w-4 h-4 text-[#1e4b75]" />
+                  <Camera className="w-4 h-4 text-[#0A84FF]" />
                   Kamerayla Fotoğraf Çek
                 </button>
 
@@ -1306,18 +1307,18 @@ export default function StokNetApp() {
                   <button
                     type="button"
                     onClick={() => barcodeFileRef.current?.click()}
-                    className="h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
+                    className="h-11 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
                   >
-                    <ImageIcon className="w-4 h-4 text-emerald-600" />
+                    <ImageIcon className="w-4 h-4 text-[#0A84FF]" />
                     Galeriden Seç
                   </button>
 
                   <button
                     type="button"
                     onClick={handleGenerateSystemBarcode}
-                    className="h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
+                    className="h-11 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
                   >
-                    <Tag className="w-4 h-4 text-amber-500" />
+                    <Tag className="w-4 h-4 text-[#0A84FF]" />
                     Barkod Yok → Üret
                   </button>
                 </div>
@@ -1330,7 +1331,7 @@ export default function StokNetApp() {
                     }
                     setStep(2);
                   }}
-                  className="w-full h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                  className="w-full h-12 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                 >
                   <Check className="w-4 h-4 stroke-[2.5]" />
                   BARKOD olarak etiketle
@@ -1340,14 +1341,14 @@ export default function StokNetApp() {
 
             {/* STEP 2: MARKA & ÜRÜN ADI */}
             {step === 2 && (
-              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
+              <div className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 flex flex-col gap-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h1 className="text-lg font-bold text-[#1e4b75]">2. Marka & Ürün Adı</h1>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <h1 className="text-lg font-bold text-[#0A84FF]">2. Marka & Ürün Adı</h1>
+                    <p className="text-xs text-[#8E8E93] mt-0.5">
                       Barkod:{" "}
                       {draft.barkod ? (
-                        <span className="font-mono font-semibold text-slate-700">
+                        <span className="font-mono font-semibold text-white/80">
                           {draft.barkod}
                           {draft.barkodTipi === "sistem" ? " (sistem)" : ""}
                         </span>
@@ -1356,7 +1357,7 @@ export default function StokNetApp() {
                       )}
                     </p>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
+                  <span className="px-2 py-0.5 rounded-full bg-[#30D158]/10 border border-[#30D158]/25 text-[#30D158] text-[10px] font-bold shrink-0">
                     Ücretsiz · Kotasız OCR
                   </span>
                 </div>
@@ -1367,14 +1368,14 @@ export default function StokNetApp() {
                   active={activeTab === "giris" && step === 2}
                 />
 
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[#8E8E93]">
                   Ürünün ismini / etiketini kadraja alıp &apos;Fotoğraf Çek&apos;e basın...
                 </p>
 
                 <button
                   type="button"
                   onClick={handleOcrLiveCapture}
-                  className="w-full h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                  className="w-full h-12 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                 >
                   <Camera className="w-4 h-4" />
                   Fotoğraf Çek & Yazıları Oku (OCR)
@@ -1383,39 +1384,39 @@ export default function StokNetApp() {
                 <button
                   type="button"
                   onClick={() => ocrCameraFileRef.current?.click()}
-                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                  className="w-full h-11 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                 >
-                  <Smartphone className="w-4 h-4 text-[#1e4b75]" />
+                  <Smartphone className="w-4 h-4 text-[#0A84FF]" />
                   Kamera Uygulaması (HD)
                 </button>
 
                 <button
                   type="button"
                   onClick={() => ocrGalleryFileRef.current?.click()}
-                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                  className="w-full h-11 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                 >
-                  <ImageIcon className="w-4 h-4 text-emerald-600" />
+                  <ImageIcon className="w-4 h-4 text-[#0A84FF]" />
                   Galeriden Seç
                 </button>
 
-                <div className="rounded-xl bg-[#f1f5f9] px-3 py-2.5 text-xs text-slate-600 leading-relaxed">
+                <div className="rounded-xl bg-[#1C1C1E] px-3 py-2.5 text-xs text-white/65 leading-relaxed">
                   Bilgiler doğruysa <strong>İleri</strong>, yanlışsa düzeltin veya etiketi tekrar
                   çekin.
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Marka</label>
+                  <label className="block text-xs font-semibold text-white/65 mb-1">Marka</label>
                   <input
                     type="text"
                     value={draft.marka}
                     onChange={(e) => setDraft((prev) => ({ ...prev, marka: e.target.value }))}
                     placeholder="Örn: Bosch, Novifan, Minisan..."
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                    className="w-full h-11 px-3.5 rounded-xl border border-white/[0.12] bg-[#141417] text-sm text-white focus:outline-none focus:border-[#0A84FF] focus:ring-2 focus:ring-[#0A84FF]/25"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  <label className="block text-xs font-semibold text-white/65 mb-1">
                     Ürün adı
                   </label>
                   <textarea
@@ -1423,12 +1424,12 @@ export default function StokNetApp() {
                     value={draft.urunAdi}
                     onChange={(e) => setDraft((prev) => ({ ...prev, urunAdi: e.target.value }))}
                     placeholder="Örn: 400 mm monofaze aspiratör"
-                    className="w-full p-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15 resize-y"
+                    className="w-full p-3 rounded-xl border border-white/[0.12] bg-[#141417] text-sm text-white focus:outline-none focus:border-[#0A84FF] focus:ring-2 focus:ring-[#0A84FF]/25 resize-y"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  <label className="block text-xs font-semibold text-white/65 mb-1">
                     Ölçü / Ebat / Miktar
                   </label>
                   <input
@@ -1436,12 +1437,12 @@ export default function StokNetApp() {
                     value={draft.olcu}
                     onChange={(e) => setDraft((prev) => ({ ...prev, olcu: e.target.value }))}
                     placeholder="ör. 8x120 mm, 500 ml"
-                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                    className="w-full h-11 px-3.5 rounded-xl border border-white/[0.12] bg-[#141417] text-sm text-white placeholder:text-[#8E8E93] focus:outline-none focus:border-[#0A84FF] focus:ring-2 focus:ring-[#0A84FF]/25"
                   />
                 </div>
 
                 {draft.fotograf && (
-                  <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-slate-300">
+                  <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-white/[0.12]">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={draft.fotograf}
@@ -1452,7 +1453,7 @@ export default function StokNetApp() {
                       type="button"
                       onClick={() => setDraft((prev) => ({ ...prev, fotograf: "" }))}
                       aria-label="Fotoğrafı kaldır"
-                      className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/75 text-white flex items-center justify-center"
+                      className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/80 text-white flex items-center justify-center"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -1462,18 +1463,18 @@ export default function StokNetApp() {
                 <button
                   type="button"
                   onClick={() => productPhotoCamRef.current?.click()}
-                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                  className="w-full h-11 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                 >
-                  <Camera className="w-4 h-4 text-slate-600" />
+                  <Camera className="w-4 h-4 text-white/65" />
                   Ürün Fotoğrafı Çek
                 </button>
 
                 <button
                   type="button"
                   onClick={() => productPhotoGalleryRef.current?.click()}
-                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                  className="w-full h-11 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                 >
-                  <ImageIcon className="w-4 h-4 text-emerald-600" />
+                  <ImageIcon className="w-4 h-4 text-[#0A84FF]" />
                   Fotoğrafı Galeriden Seç
                 </button>
               </div>
@@ -1481,11 +1482,11 @@ export default function StokNetApp() {
 
             {/* STEP 3: STOK ADEDİ */}
             {step === 3 && (
-              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-4">
+              <div className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 flex flex-col gap-4">
                 <div>
-                  <h1 className="text-lg font-bold text-[#1e4b75]">3. Stok Adedi</h1>
+                  <h1 className="text-lg font-bold text-[#0A84FF]">3. Stok Adedi</h1>
                   {(draft.marka || draft.urunAdi) && (
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-[#8E8E93] mt-0.5">
                       {draft.marka} {draft.urunAdi}
                     </p>
                   )}
@@ -1498,7 +1499,7 @@ export default function StokNetApp() {
                       setDraft((prev) => ({ ...prev, stok: Math.max(0, prev.stok - 1) }))
                     }
                     aria-label="Azalt"
-                    className="w-16 h-16 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-800 active:scale-95 transition-all cursor-pointer shrink-0"
+                    className="w-16 h-16 rounded-2xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] flex items-center justify-center text-white/90 active:scale-95 transition-all cursor-pointer shrink-0"
                   >
                     <Minus className="w-6 h-6" />
                   </button>
@@ -1514,14 +1515,14 @@ export default function StokNetApp() {
                         stok: isNaN(val) ? 0 : Math.max(0, val),
                       }));
                     }}
-                    className="flex-1 min-w-0 h-16 rounded-2xl border-2 border-[#1e4b75] bg-white text-center text-3xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1e4b75]/20"
+                    className="flex-1 min-w-0 h-16 rounded-2xl border-2 border-[#0A84FF] bg-[#141417] text-center text-3xl font-bold text-white focus:outline-none focus:ring-2 focus:ring-[#0A84FF]/25"
                   />
 
                   <button
                     type="button"
                     onClick={() => setDraft((prev) => ({ ...prev, stok: prev.stok + 1 }))}
                     aria-label="Artır"
-                    className="w-16 h-16 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-800 active:scale-95 transition-all cursor-pointer shrink-0"
+                    className="w-16 h-16 rounded-2xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] flex items-center justify-center text-white/90 active:scale-95 transition-all cursor-pointer shrink-0"
                   >
                     <Plus className="w-6 h-6" />
                   </button>
@@ -1533,7 +1534,7 @@ export default function StokNetApp() {
                       key={inc}
                       type="button"
                       onClick={() => setDraft((prev) => ({ ...prev, stok: prev.stok + inc }))}
-                      className="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
+                      className="h-9 px-3.5 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
                     >
                       +{inc}
                     </button>
@@ -1541,7 +1542,7 @@ export default function StokNetApp() {
                   <button
                     type="button"
                     onClick={() => setDraft((prev) => ({ ...prev, stok: 0 }))}
-                    className="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
+                    className="h-9 px-3.5 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
                   >
                     Sıfırla
                   </button>
@@ -1551,11 +1552,11 @@ export default function StokNetApp() {
 
             {/* STEP 4: KATEGORİ & ÜRÜN GRUBU */}
             {step === 4 && (
-              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-4">
-                <h1 className="text-lg font-bold text-[#1e4b75]">4. Kategori & Ürün Grubu</h1>
+              <div className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 flex flex-col gap-4">
+                <h1 className="text-lg font-bold text-[#0A84FF]">4. Kategori & Ürün Grubu</h1>
 
                 <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold text-slate-600">Kategori</label>
+                  <label className="text-xs font-semibold text-white/65">Kategori</label>
                   <div className="flex flex-wrap gap-2">
                     {categories.map((cat) => {
                       const selected = draft.kategori === cat.ad;
@@ -1572,8 +1573,8 @@ export default function StokNetApp() {
                           }
                           className={`px-4 py-2 rounded-full border text-sm font-medium transition-all active:scale-95 cursor-pointer ${
                             selected
-                              ? "bg-[#1e4b75] border-[#1e4b75] text-white shadow-xs"
-                              : "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
+                              ? "bg-[#0A84FF] border-[#0A84FF] text-white shadow-xs"
+                              : "bg-[#141417] border-white/[0.12] text-white/90 hover:bg-white/[0.06]"
                           }`}
                         >
                           {cat.ad}
@@ -1584,7 +1585,7 @@ export default function StokNetApp() {
                     <button
                       type="button"
                       onClick={handleAddCategory}
-                      className="px-4 py-2 rounded-full border border-dashed border-slate-400 bg-white hover:bg-slate-50 text-[#1e4b75] text-sm font-medium inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+                      className="px-4 py-2 rounded-full border border-dashed border-white/25 bg-[#141417] hover:bg-white/[0.06] text-[#0A84FF] text-sm font-medium inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
                     >
                       <Plus className="w-4 h-4" /> Yeni kategori
                     </button>
@@ -1592,9 +1593,9 @@ export default function StokNetApp() {
                 </div>
 
                 <div className="flex flex-col gap-2 pt-1">
-                  <label className="text-xs font-semibold text-slate-600">Ürün grubu</label>
+                  <label className="text-xs font-semibold text-white/65">Ürün grubu</label>
                   {!selectedCategoryObj ? (
-                    <p className="text-sm text-slate-400">Önce kategori seçin</p>
+                    <p className="text-sm text-[#8E8E93]">Önce kategori seçin</p>
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {selectedCategoryObj.gruplar.map((grp) => {
@@ -1611,8 +1612,8 @@ export default function StokNetApp() {
                             }
                             className={`px-3.5 py-1.5 rounded-full border text-sm font-medium transition-all active:scale-95 cursor-pointer ${
                               selected
-                                ? "bg-emerald-600 border-emerald-600 text-white"
-                                : "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
+                                ? "bg-[#0A84FF] border-[#0A84FF] text-white"
+                                : "bg-[#141417] border-white/[0.12] text-white/90 hover:bg-white/[0.06]"
                             }`}
                           >
                             {grp}
@@ -1622,7 +1623,7 @@ export default function StokNetApp() {
                       <button
                         type="button"
                         onClick={() => handleAddGroupToCategory(selectedCategoryObj.id)}
-                        className="px-3.5 py-1.5 rounded-full border border-dashed border-slate-400 bg-white hover:bg-slate-50 text-[#1e4b75] text-sm font-medium inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+                        className="px-3.5 py-1.5 rounded-full border border-dashed border-white/25 bg-[#141417] hover:bg-white/[0.06] text-[#0A84FF] text-sm font-medium inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
                       >
                         <Plus className="w-4 h-4" /> Yeni grup
                       </button>
@@ -1634,11 +1635,11 @@ export default function StokNetApp() {
 
             {/* STEP 5: FİYATLAR */}
             {step === 5 && (
-              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3.5">
-                <h1 className="text-lg font-bold text-[#1e4b75]">5. Fiyatlar</h1>
+              <div className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 flex flex-col gap-3.5">
+                <h1 className="text-lg font-bold text-[#0A84FF]">5. Fiyatlar</h1>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  <label className="block text-xs font-semibold text-white/65 mb-1">
                     Alış fiyatı (₺)
                   </label>
                   <input
@@ -1649,12 +1650,12 @@ export default function StokNetApp() {
                       setDraft((prev) => ({ ...prev, alisFiyati: e.target.value }))
                     }
                     placeholder="0,00"
-                    className="w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                    className="w-full h-12 px-3.5 rounded-xl border border-white/[0.12] bg-[#141417] text-base text-white placeholder:text-[#8E8E93] focus:outline-none focus:border-[#0A84FF] focus:ring-2 focus:ring-[#0A84FF]/25"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  <label className="block text-xs font-semibold text-white/65 mb-1">
                     Satış fiyatı (₺)
                   </label>
                   <input
@@ -1665,7 +1666,7 @@ export default function StokNetApp() {
                       setDraft((prev) => ({ ...prev, satisFiyati: e.target.value }))
                     }
                     placeholder="0,00"
-                    className="w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                    className="w-full h-12 px-3.5 rounded-xl border border-white/[0.12] bg-[#141417] text-base text-white placeholder:text-[#8E8E93] focus:outline-none focus:border-[#0A84FF] focus:ring-2 focus:ring-[#0A84FF]/25"
                   />
                 </div>
 
@@ -1676,40 +1677,40 @@ export default function StokNetApp() {
                     const profit = sell - buy;
                     const pct = Math.round((profit / buy) * 100);
                     return (
-                      <div className="rounded-xl bg-[#f1f5f9] px-3 py-2 text-xs text-slate-700 flex items-center justify-between">
+                      <div className="rounded-xl bg-[#1C1C1E] px-3 py-2 text-xs text-white/80 flex items-center justify-between">
                         <span>Tahmini Kâr:</span>
-                        <strong className={profit >= 0 ? "text-emerald-700" : "text-red-600"}>
+                        <strong className={profit >= 0 ? "text-[#30D158]" : "text-[#FF453A]"}>
                           {formatPrice(profit)} (%{pct})
                         </strong>
                       </div>
                     );
                   }
-                  return <div className="h-3 rounded-full bg-slate-100" />;
+                  return <div className="h-3 rounded-full bg-white/[0.08]" />;
                 })()}
               </div>
             )}
 
             {/* STEP 6: SON KONTROL */}
             {step === 6 && (
-              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
-                <h1 className="text-lg font-bold text-[#1e4b75]">6. Son Kontrol</h1>
+              <div className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 flex flex-col gap-3">
+                <h1 className="text-lg font-bold text-[#0A84FF]">6. Son Kontrol</h1>
 
                 {draft.editingId !== null && (
-                  <div className="rounded-xl bg-[#fef7e0] border border-[#f5dfa0] px-3.5 py-2.5 flex items-center justify-between gap-2 text-sm text-amber-900">
+                  <div className="rounded-xl bg-[#FF9F0A]/10 border border-[#FF9F0A]/30 px-3.5 py-2.5 flex items-center justify-between gap-2 text-sm text-[#FF9F0A]">
                     <span>Satır #{draft.editingId} düzenleniyor.</span>
                     <button
                       type="button"
                       onClick={handleCancelEdit}
-                      className="px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer"
+                      className="px-3 py-1 rounded-lg border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-xs font-semibold cursor-pointer"
                     >
                       Vazgeç
                     </button>
                   </div>
                 )}
 
-                <p className="text-xs text-slate-500">Düzeltmek için satıra dokunun.</p>
+                <p className="text-xs text-[#8E8E93]">Düzeltmek için satıra dokunun.</p>
 
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-white/[0.06]">
                   {[
                     {
                       label: "Barkod",
@@ -1784,19 +1785,19 @@ export default function StokNetApp() {
                       key={row.label}
                       type="button"
                       onClick={() => setStep(row.targetStep)}
-                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 rounded-lg px-1 transition-colors cursor-pointer"
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.06] rounded-lg px-1 transition-colors cursor-pointer"
                     >
-                      <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                      <span className="text-xs font-medium text-[#8E8E93] w-24 shrink-0">
                         {row.label}
                       </span>
                       <span
                         className={`flex-1 text-sm leading-snug ${
-                          row.isEmpty ? "italic text-slate-400" : "text-slate-900 font-medium"
+                          row.isEmpty ? "italic text-[#8E8E93]" : "text-white font-medium"
                         }`}
                       >
                         {row.value}
                       </span>
-                      <Pencil className="w-4 h-4 text-amber-500 shrink-0" />
+                      <Pencil className="w-4 h-4 text-[#0A84FF] shrink-0" />
                     </button>
                   ))}
                 </div>
@@ -1807,14 +1808,17 @@ export default function StokNetApp() {
 
         {/* TAB 2: KAYITLAR */}
         {activeTab === "kayitlar" && (
-          <RecordsTab
-            records={records}
-            onExportExcel={handleExportExcel}
-            onImportExcel={handleImportExcel}
-            onPrintLabels={handlePrintLabels}
-            onEditRecord={handleEditRecord}
-            onDeleteRecord={handleDeleteRecord}
-          />
+          <Suspense fallback={<RecordsSkeleton />}>
+            <RecordsTab
+              records={records}
+              onExportExcel={handleExportExcel}
+              onImportExcel={handleImportExcel}
+              onPrintLabels={handlePrintLabels}
+              onEditRecord={handleEditRecord}
+              onDeleteRecord={handleDeleteRecord}
+              onGoToEntry={() => setActiveTab("giris")}
+            />
+          </Suspense>
         )}
 
         {/* TAB 3: SİSTEM */}
@@ -1852,13 +1856,13 @@ export default function StokNetApp() {
 
       {/* FIXED WIZARD ACTION BAR */}
       {activeTab === "giris" && (
-        <div className="fixed bottom-[62px] left-0 right-0 z-20 bg-[#eff3f7]/95 backdrop-blur-sm border-t border-slate-200/80 px-3 py-2.5 no-print">
+        <div className="fixed bottom-[62px] left-0 right-0 z-20 bg-black/90 backdrop-blur-xl border-t border-white/[0.08] px-3 py-2.5 no-print">
           <div className="max-w-xl mx-auto flex items-center gap-2">
             <button
               type="button"
               onClick={goPrevStep}
               disabled={step === 1}
-              className="h-12 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+              className="h-12 px-4 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-sm font-bold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer disabled:opacity-40"
             >
               <ChevronLeft className="w-4 h-4" />
               Geri
@@ -1869,7 +1873,7 @@ export default function StokNetApp() {
                 <button
                   type="button"
                   onClick={goNextStep}
-                  className="h-12 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
+                  className="h-12 px-4 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-sm font-bold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
                 >
                   Geç
                   <FastForward className="w-4 h-4" />
@@ -1878,7 +1882,7 @@ export default function StokNetApp() {
                 <button
                   type="button"
                   onClick={goNextStep}
-                  className="flex-1 h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer shadow-xs"
+                  className="flex-1 h-12 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer shadow-xs"
                 >
                   İleri
                   <ChevronRight className="w-4 h-4" />
@@ -1889,7 +1893,7 @@ export default function StokNetApp() {
                 type="button"
                 onClick={handleSaveRecord}
                 disabled={isSavingRecord}
-                className="flex-1 h-12 rounded-xl bg-[#1f8f45] hover:bg-[#187638] text-white text-sm font-bold inline-flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer shadow-xs disabled:opacity-60"
+                className="flex-1 h-12 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white text-sm font-bold inline-flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer shadow-xs disabled:opacity-60"
               >
                 {isSavingRecord ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1904,15 +1908,15 @@ export default function StokNetApp() {
       )}
 
       {/* BOTTOM FIXED 3-TAB NAVIGATION BAR */}
-      <footer className="fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 safe-bottom no-print">
+      <footer className="fixed bottom-0 left-0 right-0 z-30 bg-[#0A0A0C]/95 backdrop-blur-xl border-t border-white/[0.08] safe-bottom no-print">
         <div className="max-w-xl mx-auto grid grid-cols-3 h-[62px]">
           <button
             type="button"
             onClick={() => setActiveTab("giris")}
             className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === "giris"
-                ? "bg-[#e8f0f8] text-[#1e4b75]"
-                : "text-slate-500 hover:bg-slate-50"
+                ? "bg-[#0A84FF]/15 text-[#0A84FF]"
+                : "text-[#8E8E93] hover:bg-white/[0.06]"
             }`}
           >
             <Camera className="w-5 h-5" />
@@ -1924,8 +1928,8 @@ export default function StokNetApp() {
             onClick={() => setActiveTab("kayitlar")}
             className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === "kayitlar"
-                ? "bg-[#e8f0f8] text-[#1e4b75]"
-                : "text-slate-500 hover:bg-slate-50"
+                ? "bg-[#0A84FF]/15 text-[#0A84FF]"
+                : "text-[#8E8E93] hover:bg-white/[0.06]"
             }`}
           >
             <ClipboardList className="w-5 h-5" />
@@ -1937,8 +1941,8 @@ export default function StokNetApp() {
             onClick={() => setActiveTab("sistem")}
             className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === "sistem"
-                ? "bg-[#e8f0f8] text-[#1e4b75]"
-                : "text-slate-500 hover:bg-slate-50"
+                ? "bg-[#0A84FF]/15 text-[#0A84FF]"
+                : "text-[#8E8E93] hover:bg-white/[0.06]"
             }`}
           >
             <Settings className="w-5 h-5" />
