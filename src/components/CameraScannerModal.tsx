@@ -11,16 +11,16 @@ export default function CameraScannerModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/[50] backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Kamera Tarayici"
+      aria-label="Kamera Tarayıcı"
     >
       <div
-        className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl border border-white/[0.08]"
+        className="bg-[#141417] rounded-2xl p-6 max-w-md w-full shadow-2xl border border-white/[0.08]"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-lg font-bold text-[#0A0A0C] mb-4">Kamera Tarayici</h2>
+        <h2 className="text-lg font-bold text-white mb-4">Kamera Tarayıcı</h2>
         <div className="aspect-video bg-[#0A0A0C] rounded-xl overflow-hidden mb-4 relative">
           <video
             autoPlay

@@ -4,6 +4,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { Download, Upload, Tag, Pencil, Trash2, Search } from "lucide-react";
 import type { ProductRecord } from "@/types/inventory";
 import { formatPrice } from "@/lib/barcode-utils";
+import { EmptyState } from "@/components/ui/StateVisualizer";
 
 interface RecordsTabProps {
   records: ProductRecord[];
@@ -97,13 +98,14 @@ export function RecordsTab({
 
       {/* Empty State */}
       {filtered.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-8 text-center">
-          <p className="text-slate-600 font-medium text-sm">
-            {records.length === 0
-              ? "Henüz kayıtlı ürün yok. Giriş sekmesinden ilk ürününüzü ekleyin."
-              : "Aramanızla eşleşen kayıt bulunamadı."}
-          </p>
-        </div>
+        <EmptyState
+          title={records.length === 0 ? "Henüz kayıtlı ürün yok" : "Kayıt bulunamadı"}
+          description={
+            records.length === 0
+              ? "Giriş sekmesinden ilk ürününüzü ekleyerek envanterinizi oluşturun."
+              : "Aramanızla eşleşen kayıt bulunamadı. Farklı bir arama deneyin."
+          }
+        />
       ) : (
         filtered.map((item) => (
           <div

@@ -25,7 +25,11 @@ jest.mock('@/lib/prisma', () => ({
 
 import prisma from '@/lib/prisma';
 
-const mockPrisma = prisma as jest.Mocked<typeof prisma>;
+const mockPrisma = prisma as unknown as jest.Mocked<typeof prisma> & {
+  tenant: {
+    findUnique: jest.MockedFunction<typeof prisma.tenant.findUnique>;
+  };
+};
 
 const validTenantId = '550e8400-e29b-41d4-a716-446655440000';
 const validItem = {

@@ -1,16 +1,49 @@
 @import "tailwindcss";
 
+/* NEXA_DESIGN — Dark-First kurumsal renk paleti */
 :root {
-  --background: #eff3f7;
-  --foreground: #0f172a;
+  --background: #000000;
+  --background-alt: #0a0a0c;
+  --surface: #141417;
+  --accent: #0a84ff;
+  --foreground: #ffffff;
+  --muted: #8e8e93;
+  --border: #2c2c2e;
+  --success: #30d158;
+  --warning: #ff9f0a;
+  --critical: #ff453a;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-background-alt: var(--background-alt);
+  --color-surface: var(--surface);
+  --color-accent: var(--accent);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-critical: var(--critical);
+}
+
+html {
+  background-color: var(--background);
+  color-scheme: dark;
 }
 
 body {
-  background: #eff3f7;
-  color: #0f172a;
+  background-color: var(--background);
+  color: var(--foreground);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--foreground);
 }
 
 /* Remove number input spinners */
@@ -31,10 +64,33 @@ input[type="number"] {
   padding-top: env(safe-area-inset-top, 0rem);
 }
 
+/* NEXA_DESIGN yükleme iskeleti */
+.skeleton-loader {
+  background: linear-gradient(90deg, #141417 25%, #1c1c1e 50%, #141417 75%);
+  background-size: 200% 100%;
+  animation: loading 1.5s ease-in-out infinite;
+}
+
+@keyframes loading {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-loader {
+    animation: none;
+  }
+}
+
 /* Print styles for Etiket & Etiket PDF */
 @media print {
   body {
     background: #ffffff !important;
+    color: #000000 !important;
   }
   .no-print {
     display: none !important;

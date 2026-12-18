@@ -1,5 +1,5 @@
 import { validateBulkImport, type BulkImportPayload } from '@/schemas/inventoryValidation';
-import prisma from '@/lib/prisma';
+import prisma, { type PrismaTransactionClient } from '@/lib/prisma';
 
 /**
  * Result type for bulk import operations.
@@ -63,7 +63,7 @@ export async function processBulkImport(rawData: unknown): Promise<BulkImportRes
     // if (items.length > planLimits.maxProducts) { ... }
     
     // Perform bulk insert in a transaction
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx: PrismaTransactionClient) => {
       // Create products
       const createdProducts = await tx.product.createMany({
         data: items.map((item) => ({
