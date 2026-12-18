@@ -59,6 +59,7 @@ import {
 } from "@/lib/barcode-utils";
 import { syncAllToSheets } from "@/actions/save-to-sheets";
 import { LabelPrintModal } from "@/components/LabelPrintModal";
+import { EmptyState, LoadingSkeleton } from "@/components/ui/StateVisualizer";
 
 type AdminTab = "overview" | "tenants" | "inventory" | "logs" | "settings";
 
@@ -524,8 +525,8 @@ export default function SuperAdminPage() {
 
   if (!mounted || !db) {
     return (
-      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-[#1e4b75] animate-spin" />
+      <main className="min-h-dvh bg-[#000000] flex items-center justify-center p-4">
+        <LoadingSkeleton rows={3} label="Süper Admin paneli yükleniyor..." />
       </main>
     );
   }
@@ -533,10 +534,10 @@ export default function SuperAdminPage() {
   // PIN Login Gate
   if (!authenticated) {
     return (
-      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4">
-        <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden">
-          <div className="bg-[#1e4b75] text-white p-5 flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center text-amber-300">
+      <main className="min-h-dvh bg-[#000000] flex items-center justify-center p-4">
+        <div className="w-full max-w-sm bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xl overflow-hidden">
+          <div className="bg-[#141417] text-white p-5 flex items-center gap-3 border-b border-white/[0.08]">
+            <div className="w-11 h-11 rounded-xl bg-[#0A84FF]/15 border border-[#0A84FF]/30 flex items-center justify-center text-[#0A84FF]">
               <ShieldCheck className="w-6 h-6" />
             </div>
             <div>
@@ -547,7 +548,7 @@ export default function SuperAdminPage() {
 
           <form onSubmit={handlePinLogin} className="p-5 flex flex-col gap-3.5">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
+              <label className="block text-xs font-semibold text-[#8E8E93] mb-1">
                 Süper Admin PIN Kodu
               </label>
               <input
@@ -557,29 +558,29 @@ export default function SuperAdminPage() {
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
                 placeholder="••••"
-                className="w-full h-12 px-4 rounded-xl border border-slate-300 bg-white text-center text-xl tracking-[0.4em] font-mono text-slate-900 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/20"
+                className="w-full h-12 px-4 rounded-xl border border-white/[0.12] bg-[#141417] text-center text-xl tracking-[0.4em] font-mono text-white focus:outline-none focus:border-[#0A84FF] focus:ring-2 focus:ring-[#0A84FF]/20"
               />
-              <p className="text-[11px] text-slate-400 mt-1.5 text-center">
-                Varsayılan PIN: <strong className="font-mono text-slate-600">9999</strong>
+              <p className="text-[11px] text-[#8E8E93]/70 mt-1.5 text-center">
+                Varsayılan PIN: <strong className="font-mono text-[#8E8E93]">9999</strong>
               </p>
             </div>
 
             {pinError && (
-              <div className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-center font-medium">
+              <div className="text-xs text-[#FF453A] bg-[#FF453A]/10 border border-[#FF453A]/30 rounded-xl px-3 py-2 text-center font-medium">
                 {pinError}
               </div>
             )}
 
             <button
               type="submit"
-              className="w-full h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white font-bold text-sm active:scale-[0.99] transition-all cursor-pointer"
+              className="w-full h-12 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white font-bold text-sm active:scale-[0.99] transition-all cursor-pointer"
             >
               Giriş Yap
             </button>
 
             <Link
               href="/"
-              className="w-full h-10 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full h-10 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/80 text-xs font-semibold flex items-center justify-center gap-1.5"
             >
               Müşteri Uygulamasına Dön
             </Link>
@@ -590,7 +591,7 @@ export default function SuperAdminPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-[#eff3f7] text-slate-900 flex flex-col">
+    <div className="min-h-dvh bg-[#000000] text-white flex flex-col">
       {/* Hidden Backup Restore Input */}
       <input
         ref={backupInputRef}
@@ -605,10 +606,10 @@ export default function SuperAdminPage() {
         <div
           className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl shadow-lg border text-xs sm:text-sm font-semibold flex items-center gap-2 max-w-[92vw] no-print ${
             toast.type === "error"
-              ? "bg-red-600 text-white border-red-700"
+              ? "bg-[#FF453A] text-white border-[#FF453A]/40"
               : toast.type === "info"
-                ? "bg-[#1e4b75] text-white border-[#153654]"
-                : "bg-emerald-600 text-white border-emerald-700"
+                ? "bg-[#0A84FF] text-white border-[#0A84FF]/40"
+                : "bg-[#30D158] text-black border-[#30D158]/40"
           }`}
         >
           {toast.type === "error" ? (
@@ -624,10 +625,10 @@ export default function SuperAdminPage() {
       <LabelPrintModal records={printRecords} onClose={() => setPrintRecords([])} />
 
       {/* Top Super Admin Header */}
-      <header className="sticky top-0 z-30 bg-[#1e4b75] text-white shadow-sm no-print">
+      <header className="sticky top-0 z-30 bg-[#0A0A0C]/95 backdrop-blur-xl border-b border-white/[0.08] text-white no-print">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center text-amber-300 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#0A84FF]/15 border border-[#0A84FF]/30 flex items-center justify-center text-[#0A84FF] shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -637,7 +638,7 @@ export default function SuperAdminPage() {
               <div className="text-[11px] text-white/75 flex items-center gap-1.5">
                 <span
                   className={`w-2 h-2 rounded-full ${
-                    db.maintenanceMode ? "bg-amber-400" : "bg-emerald-400"
+                    db.maintenanceMode ? "bg-[#FF9F0A]" : "bg-[#30D158]"
                   }`}
                 />
                 {db.maintenanceMode ? "Bakım Modu Aktif" : "Tüm Sistemler Aktif"}
@@ -656,7 +657,7 @@ export default function SuperAdminPage() {
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-300/30 text-red-100 text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FF453A]/20 hover:bg-[#FF453A]/30 border border-[#FF453A]/30 text-[#FF453A] text-xs font-semibold cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Çıkış</span>
@@ -665,7 +666,7 @@ export default function SuperAdminPage() {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="bg-[#173c5e] border-t border-white/10">
+        <div className="bg-[#0A0A0C] border-t border-white/10">
           <div className="max-w-6xl mx-auto px-3 flex items-center gap-1 overflow-x-auto">
             {[
               { id: "overview" as AdminTab, label: "Genel Bakış", icon: LayoutDashboard },
@@ -683,7 +684,7 @@ export default function SuperAdminPage() {
                   onClick={() => setTab(item.id)}
                   className={`px-3.5 py-2.5 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
                     isActive
-                      ? "border-amber-400 text-white bg-white/10"
+                      ? "border-[#0A84FF] text-white bg-white/[0.06]"
                       : "border-transparent text-white/75 hover:text-white hover:bg-white/5"
                   }`}
                 >
@@ -705,48 +706,48 @@ export default function SuperAdminPage() {
           <div className="flex flex-col gap-4">
             {/* KPI Grid */}
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
-                <div className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                  <Building2 className="w-4 h-4 text-[#1e4b75]" /> Toplam Firma
+              <div className="bg-[#141417] rounded-2xl border border-white/[0.08] p-4 shadow-xs">
+                <div className="text-xs font-semibold text-[#8E8E93] flex items-center gap-1.5">
+                  <Building2 className="w-4 h-4 text-[#0A84FF]" /> Toplam Firma
                 </div>
-                <div className="text-2xl font-extrabold text-slate-900 mt-1">
+                <div className="text-2xl font-extrabold text-white mt-1">
                   {stats.totalTenants}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  <span className="text-emerald-700 font-semibold">{stats.activeTenants} Aktif</span> ·{" "}
-                  <span className="text-amber-600 font-semibold">{stats.trialTenants} Deneme</span> ·{" "}
-                  <span className="text-red-600 font-semibold">{stats.suspendedTenants} Askıda</span>
+                <div className="text-[11px] text-[#8E8E93] mt-1">
+                  <span className="text-[#30D158] font-semibold">{stats.activeTenants} Aktif</span> ·{" "}
+                  <span className="text-[#FF9F0A] font-semibold">{stats.trialTenants} Deneme</span> ·{" "}
+                  <span className="text-[#FF453A] font-semibold">{stats.suspendedTenants} Askıda</span>
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
-                <div className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                  <Package className="w-4 h-4 text-emerald-600" /> Toplam Ürün Kaydı
+              <div className="bg-[#141417] rounded-2xl border border-white/[0.08] p-4 shadow-xs">
+                <div className="text-xs font-semibold text-[#8E8E93] flex items-center gap-1.5">
+                  <Package className="w-4 h-4 text-[#30D158]" /> Toplam Ürün Kaydı
                 </div>
-                <div className="text-2xl font-extrabold text-slate-900 mt-1">
+                <div className="text-2xl font-extrabold text-white mt-1">
                   {stats.totalProducts}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  Toplam Stok Adedi: <strong className="text-slate-700">{stats.totalStockUnits}</strong>
+                <div className="text-[11px] text-[#8E8E93] mt-1">
+                  Toplam Stok Adedi: <strong className="text-white/80">{stats.totalStockUnits}</strong>
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
-                <div className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-500" /> Aylık AI OCR Kullanımı
+              <div className="bg-[#141417] rounded-2xl border border-white/[0.08] p-4 shadow-xs">
+                <div className="text-xs font-semibold text-[#8E8E93] flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-[#FF9F0A]" /> Aylık AI OCR Kullanımı
                 </div>
-                <div className="text-2xl font-extrabold text-slate-900 mt-1">{stats.totalOcr}</div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  Toplam Personel: <strong className="text-slate-700">{stats.totalUsers}</strong>
+                <div className="text-2xl font-extrabold text-white mt-1">{stats.totalOcr}</div>
+                <div className="text-[11px] text-[#8E8E93] mt-1">
+                  Toplam Personel: <strong className="text-white/80">{stats.totalUsers}</strong>
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="bg-[#141417] rounded-2xl border border-white/[0.08] p-4 shadow-xs col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="text-xs font-semibold text-slate-500">
+                  <div className="text-xs font-semibold text-[#8E8E93]">
                     Platform Geneli Toplam Envanter Değeri
                   </div>
-                  <div className="text-2xl font-extrabold text-[#1e4b75] mt-0.5">
+                  <div className="text-2xl font-extrabold text-[#0A84FF] mt-0.5">
                     {formatPrice(stats.totalValue)}
                   </div>
                 </div>
@@ -771,8 +772,8 @@ export default function SuperAdminPage() {
                     }}
                     className={`h-10 px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
                       db.maintenanceMode
-                        ? "bg-amber-400 border-amber-500 text-slate-950"
-                        : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+                        ? "bg-[#FF9F0A] border-[#FF9F0A] text-black"
+                        : "bg-[#141417] border-white/[0.12] text-white/80 hover:bg-white/[0.06]"
                     }`}
                   >
                     <Wrench className="w-4 h-4" />
@@ -785,7 +786,7 @@ export default function SuperAdminPage() {
                       setTab("tenants");
                       setCreateTenantOpen(true);
                     }}
-                    className="h-10 px-4 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-10 px-4 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     Yeni Firma Ekle
@@ -795,20 +796,20 @@ export default function SuperAdminPage() {
             </div>
 
             {/* Quick Tenant Summary Table */}
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-                <h2 className="font-bold text-sm text-slate-900">Firmalar & Canlı Durum</h2>
+            <div className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs overflow-hidden">
+              <div className="px-4 py-3 border-b border-white/[0.06] flex items-center justify-between">
+                <h2 className="font-bold text-sm text-white">Firmalar & Canlı Durum</h2>
                 <button
                   type="button"
                   onClick={() => setTab("tenants")}
-                  className="text-xs font-semibold text-[#1e4b75] hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-[#0A84FF] hover:underline cursor-pointer"
                 >
                   Tümünü Yönet →
                 </button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs sm:text-sm">
-                  <thead className="bg-slate-50 text-slate-500 text-xs border-b border-slate-200">
+                  <thead className="bg-white/[0.04] text-[#8E8E93] text-xs border-b border-white/[0.08]">
                     <tr>
                       <th className="px-4 py-2.5 font-semibold">Firma</th>
                       <th className="px-3 py-2.5 font-semibold">Plan</th>
@@ -818,17 +819,17 @@ export default function SuperAdminPage() {
                       <th className="px-4 py-2.5 font-semibold text-right">İşlem</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-white/[0.06]">
                     {db.tenants.map((t) => (
-                      <tr key={t.id} className="hover:bg-slate-50/70">
+                      <tr key={t.id} className="hover:bg-white/[0.05]">
                         <td className="px-4 py-3">
-                          <div className="font-bold text-slate-900">{t.ad}</div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="font-bold text-white">{t.ad}</div>
+                          <div className="text-[11px] text-[#8E8E93]">
                             {t.yetkiliAdi} · {t.sektor}
                           </div>
                         </td>
                         <td className="px-3 py-3">
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">
+                          <span className="px-2 py-0.5 rounded-full bg-white/[0.07] text-white/80 text-xs font-semibold">
                             {t.plan}
                           </span>
                         </td>
@@ -836,10 +837,10 @@ export default function SuperAdminPage() {
                           <span
                             className={`px-2 py-0.5 rounded-full text-xs font-bold ${
                               t.durum === "Aktif"
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                ? "bg-[#30D158]/10 text-[#30D158] border border-[#30D158]/25"
                                 : t.durum === "Deneme"
-                                  ? "bg-amber-50 text-amber-700 border border-amber-200"
-                                  : "bg-red-50 text-red-700 border border-red-200"
+                                  ? "bg-[#FF9F0A]/10 text-[#FF9F0A] border border-[#FF9F0A]/25"
+                                  : "bg-[#FF453A]/10 text-[#FF453A] border border-[#FF453A]/30"
                             }`}
                           >
                             {t.durum}
@@ -860,13 +861,13 @@ export default function SuperAdminPage() {
                                 setSelectedTenantId(t.id);
                                 setTab("tenants");
                               }}
-                              className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/80 text-xs font-semibold cursor-pointer"
                             >
                               Yönet
                             </button>
                             <Link
                               href={`/?tenant=${encodeURIComponent(t.slug)}`}
-                              className="px-2.5 py-1 rounded-lg bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-semibold"
+                              className="px-2.5 py-1 rounded-lg bg-[#0A84FF] hover:bg-[#0070E0] text-white text-xs font-semibold"
                             >
                               Aç
                             </Link>
@@ -888,21 +889,21 @@ export default function SuperAdminPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* Left Column: Tenant List */}
             <div className="lg:col-span-5 flex flex-col gap-3">
-              <div className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-2">
+              <div className="bg-[#141417] rounded-2xl border border-white/[0.08] p-3 flex items-center gap-2">
                 <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-[#8E8E93]/70 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={tenantSearch}
                     onChange={(e) => setTenantSearch(e.target.value)}
                     placeholder="Firma ara..."
-                    className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#1e4b75]"
+                    className="w-full h-10 pl-9 pr-3 rounded-xl border border-white/[0.12] text-sm focus:outline-none focus:border-[#0A84FF]"
                   />
                 </div>
                 <button
                   type="button"
                   onClick={() => setCreateTenantOpen(true)}
-                  className="h-10 px-3.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="h-10 px-3.5 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" /> Yeni Firma
                 </button>
@@ -924,28 +925,28 @@ export default function SuperAdminPage() {
                         onClick={() => setSelectedTenantId(t.id)}
                         className={`w-full text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
                           isSelected
-                            ? "bg-[#eef5fc] border-[#1e4b75] shadow-xs"
-                            : "bg-white border-slate-200 hover:border-slate-300"
+                            ? "bg-[#0A84FF]/10 border-[#0A84FF] shadow-xs"
+                            : "bg-[#141417] border-white/[0.08] hover:border-white/[0.12]"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-sm text-slate-900 truncate">{t.ad}</span>
+                          <span className="font-bold text-sm text-white truncate">{t.ad}</span>
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                               t.durum === "Aktif"
-                                ? "bg-emerald-100 text-emerald-700"
+                                ? "bg-[#30D158]/15 text-[#30D158]"
                                 : t.durum === "Deneme"
-                                  ? "bg-amber-100 text-amber-700"
-                                  : "bg-red-100 text-red-700"
+                                  ? "bg-[#FF9F0A]/15 text-[#FF9F0A]"
+                                  : "bg-[#FF453A]/15 text-[#FF453A]"
                             }`}
                           >
                             {t.durum}
                           </span>
                         </div>
-                        <div className="text-xs text-slate-500 mt-1">
+                        <div className="text-xs text-[#8E8E93] mt-1">
                           {t.plan} · {t.records.length} ürün · {t.users.length} kullanıcı
                         </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">
+                        <div className="text-[11px] text-[#8E8E93]/70 mt-0.5">
                           Bitiş: {t.abonelikBitis}
                         </div>
                       </button>
@@ -957,27 +958,27 @@ export default function SuperAdminPage() {
             {/* Right Column: Selected Tenant Full Controls */}
             <div className="lg:col-span-7">
               {!selectedTenant ? (
-                <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-500 text-sm">
+                <div className="bg-[#141417] rounded-2xl border border-white/[0.08] p-8 text-center text-[#8E8E93] text-sm">
                   Düzenlemek, limitlerini yönetmek veya Google E-Tablo ayarlarını kontrol etmek için
                   soldan bir firma seçin.
                 </div>
               ) : (
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 flex flex-col gap-5">
+                <div className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 sm:p-5 flex flex-col gap-5">
                   {/* Tenant Header & Quick Actions */}
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-4">
                     <div>
-                      <h2 className="text-lg font-bold text-[#1e4b75]">{selectedTenant.ad}</h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
+                      <h2 className="text-lg font-bold text-[#0A84FF]">{selectedTenant.ad}</h2>
+                      <p className="text-xs text-[#8E8E93] mt-0.5">
                         Firma Kodu:{" "}
-                        <code className="font-mono font-bold text-[#1e4b75]">
+                        <code className="font-mono font-bold text-[#0A84FF]">
                           {selectedTenant.slug}
                         </code>{" "}
                         · İzole DB:{" "}
-                        <code className="font-mono text-slate-600">
+                        <code className="font-mono text-[#8E8E93]">
                           {getTenantDbKey(selectedTenant.id)}
                         </code>
                       </p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className="text-[11px] text-[#8E8E93] mt-0.5">
                         Müşteri Girişi:{" "}
                         <strong className="font-mono">
                           {selectedTenant.users[0]?.ad || "admin"} /{" "}
@@ -989,7 +990,7 @@ export default function SuperAdminPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
                         href={`/?tenant=${encodeURIComponent(selectedTenant.slug)}`}
-                        className="h-9 px-3 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                        className="h-9 px-3 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white text-xs font-semibold inline-flex items-center gap-1.5"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         Müşteri Ekranını Aç
@@ -999,8 +1000,8 @@ export default function SuperAdminPage() {
                         onClick={() => handleToggleTenantSuspend(selectedTenant)}
                         className={`h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
                           selectedTenant.durum === "Askıda"
-                            ? "bg-emerald-50 border-emerald-300 text-emerald-700"
-                            : "bg-amber-50 border-amber-300 text-amber-800"
+                            ? "bg-[#30D158]/10 border-[#30D158]/40 text-[#30D158]"
+                            : "bg-[#FF9F0A]/10 border-[#FF9F0A]/40 text-[#FF9F0A]"
                         }`}
                       >
                         {selectedTenant.durum === "Askıda" ? (
@@ -1016,7 +1017,7 @@ export default function SuperAdminPage() {
                       <button
                         type="button"
                         onClick={() => handleDeleteTenant(selectedTenant)}
-                        className="h-9 px-3 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        className="h-9 px-3 rounded-xl border border-[#FF453A]/30 bg-[#141417] hover:bg-[#FF453A]/10 text-[#FF453A] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> Sil
                       </button>
@@ -1026,7 +1027,7 @@ export default function SuperAdminPage() {
                   {/* Plan & Status Controls */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      <label className="block text-xs font-semibold text-[#8E8E93] mb-1">
                         Abonelik Planı
                       </label>
                       <select
@@ -1034,7 +1035,7 @@ export default function SuperAdminPage() {
                         onChange={(e) =>
                           handleChangeTenantPlan(selectedTenant, e.target.value as PlanTier)
                         }
-                        className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                        className="w-full h-10 px-3 rounded-xl border border-white/[0.12] text-sm bg-[#141417]"
                       >
                         <option value="Başlangıç">Başlangıç</option>
                         <option value="Profesyonel">Profesyonel</option>
@@ -1043,7 +1044,7 @@ export default function SuperAdminPage() {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      <label className="block text-xs font-semibold text-[#8E8E93] mb-1">
                         Hesap Durumu
                       </label>
                       <select
@@ -1055,7 +1056,7 @@ export default function SuperAdminPage() {
                             `Durum: ${e.target.value}`
                           )
                         }
-                        className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                        className="w-full h-10 px-3 rounded-xl border border-white/[0.12] text-sm bg-[#141417]"
                       >
                         <option value="Aktif">Aktif</option>
                         <option value="Deneme">Deneme</option>
@@ -1064,7 +1065,7 @@ export default function SuperAdminPage() {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      <label className="block text-xs font-semibold text-[#8E8E93] mb-1">
                         Abonelik Bitiş Tarihi
                       </label>
                       <input
@@ -1076,19 +1077,19 @@ export default function SuperAdminPage() {
                             abonelikBitis: e.target.value,
                           }))
                         }
-                        className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                        className="w-full h-10 px-3 rounded-xl border border-white/[0.12] text-sm bg-[#141417]"
                       />
                     </div>
                   </div>
 
                   {/* Quotas & Feature Flags */}
-                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex flex-col gap-3">
-                    <div className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                  <div className="rounded-xl bg-white/[0.04] border border-white/[0.08] p-3.5 flex flex-col gap-3">
+                    <div className="text-xs font-bold text-white/90 uppercase tracking-wide">
                       Plan Limitleri & Özellik Yetkileri
                     </div>
                     <div className="grid grid-cols-3 gap-2.5">
                       <div>
-                        <label className="block text-[11px] text-slate-600 mb-1">Maks Ürün</label>
+                        <label className="block text-[11px] text-[#8E8E93] mb-1">Maks Ürün</label>
                         <input
                           type="number"
                           value={selectedTenant.limitler.maksUrun}
@@ -1101,11 +1102,11 @@ export default function SuperAdminPage() {
                               },
                             }))
                           }
-                          className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-sm font-mono"
+                          className="w-full h-9 px-2.5 rounded-lg border border-white/[0.12] bg-[#141417] text-sm font-mono"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] text-slate-600 mb-1">
+                        <label className="block text-[11px] text-[#8E8E93] mb-1">
                           Maks Kullanıcı
                         </label>
                         <input
@@ -1120,11 +1121,11 @@ export default function SuperAdminPage() {
                               },
                             }))
                           }
-                          className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-sm font-mono"
+                          className="w-full h-9 px-2.5 rounded-lg border border-white/[0.12] bg-[#141417] text-sm font-mono"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] text-slate-600 mb-1">
+                        <label className="block text-[11px] text-[#8E8E93] mb-1">
                           Aylık OCR Hakkı
                         </label>
                         <input
@@ -1139,7 +1140,7 @@ export default function SuperAdminPage() {
                               },
                             }))
                           }
-                          className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-sm font-mono"
+                          className="w-full h-9 px-2.5 rounded-lg border border-white/[0.12] bg-[#141417] text-sm font-mono"
                         />
                       </div>
                     </div>
@@ -1152,7 +1153,7 @@ export default function SuperAdminPage() {
                       ].map((flag) => (
                         <label
                           key={flag.key}
-                          className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer"
+                          className="inline-flex items-center gap-2 text-xs font-medium text-white/80 cursor-pointer"
                         >
                           <input
                             type="checkbox"
@@ -1167,7 +1168,7 @@ export default function SuperAdminPage() {
                                 `${flag.label}: ${e.target.checked ? "Açık" : "Kapalı"}`
                               )
                             }
-                            className="w-4 h-4 accent-[#1e4b75]"
+                            className="w-4 h-4 accent-[#0A84FF]"
                           />
                           {flag.label}
                         </label>
@@ -1183,7 +1184,7 @@ export default function SuperAdminPage() {
                           );
                           showToast("OCR sayacı sıfırlandı.", "info");
                         }}
-                        className="ml-auto text-xs font-semibold text-[#1e4b75] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        className="ml-auto text-xs font-semibold text-[#0A84FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" /> OCR Sıfırla (
                         {selectedTenant.aylikOcrKullanim})
@@ -1192,16 +1193,16 @@ export default function SuperAdminPage() {
                   </div>
 
                   {/* Google Sheets Control for Tenant */}
-                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex flex-col gap-2.5">
+                  <div className="rounded-xl bg-white/[0.04] border border-white/[0.08] p-3.5 flex flex-col gap-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
-                        <Cloud className="w-4 h-4 text-[#1e4b75]" /> Google E-Tablo & Barkod
+                      <span className="text-xs font-bold text-white/90 uppercase tracking-wide flex items-center gap-1.5">
+                        <Cloud className="w-4 h-4 text-[#0A84FF]" /> Google E-Tablo & Barkod
                       </span>
                       <button
                         type="button"
                         disabled={syncingTenantId === selectedTenant.id}
                         onClick={() => handleSyncTenantSheets(selectedTenant)}
-                        className="h-8 px-3 rounded-lg bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="h-8 px-3 rounded-lg bg-[#0A84FF] hover:bg-[#0070E0] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         {syncingTenantId === selectedTenant.id && (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1220,7 +1221,7 @@ export default function SuperAdminPage() {
                           }))
                         }
                         placeholder="Google E-Tablo URL / ID"
-                        className="sm:col-span-2 h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs"
+                        className="sm:col-span-2 h-9 px-3 rounded-lg border border-white/[0.12] bg-[#141417] text-xs"
                       />
                       <input
                         type="text"
@@ -1232,16 +1233,16 @@ export default function SuperAdminPage() {
                           }))
                         }
                         placeholder="Sayfa Adı"
-                        className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs"
+                        className="h-9 px-3 rounded-lg border border-white/[0.12] bg-[#141417] text-xs"
                       />
                     </div>
                   </div>
 
                   {/* Tenant Users Quick Management */}
-                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex flex-col gap-2">
+                  <div className="rounded-xl bg-white/[0.04] border border-white/[0.08] p-3.5 flex flex-col gap-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
-                        <Users className="w-4 h-4 text-[#1e4b75]" /> Firma Kullanıcıları (
+                      <span className="text-xs font-bold text-white/90 uppercase tracking-wide flex items-center gap-1.5">
+                        <Users className="w-4 h-4 text-[#0A84FF]" /> Firma Kullanıcıları (
                         {selectedTenant.users.length})
                       </span>
                       <button
@@ -1270,18 +1271,18 @@ export default function SuperAdminPage() {
                           );
                           showToast(`Kullanıcı eklendi: ${ad.trim()}`, "success");
                         }}
-                        className="text-xs font-semibold text-[#1e4b75] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[#0A84FF] hover:underline cursor-pointer"
                       >
                         + Kullanıcı Ekle
                       </button>
                     </div>
-                    <div className="divide-y divide-slate-200/70">
+                    <div className="divide-y divide-white/[0.08]">
                       {selectedTenant.users.map((u) => (
                         <div key={u.id} className="py-1.5 flex items-center justify-between text-xs">
                           <div>
-                            <strong className="text-slate-800">{u.ad}</strong>{" "}
-                            <span className="text-slate-500">({u.rol})</span>{" "}
-                            <span className="font-mono text-slate-400">PIN: {u.pin}</span>
+                            <strong className="text-white/90">{u.ad}</strong>{" "}
+                            <span className="text-[#8E8E93]">({u.rol})</span>{" "}
+                            <span className="font-mono text-[#8E8E93]/70">PIN: {u.pin}</span>
                           </div>
                           <button
                             type="button"
@@ -1293,7 +1294,7 @@ export default function SuperAdminPage() {
                                 ),
                               }))
                             }
-                            className="px-2 py-0.5 rounded border border-slate-300 bg-white text-[11px] font-medium cursor-pointer"
+                            className="px-2 py-0.5 rounded border border-white/[0.12] bg-[#141417] text-[11px] font-medium cursor-pointer"
                           >
                             {u.aktif ? "Pasif Yap" : "Aktif Yap"}
                           </button>
@@ -1312,11 +1313,11 @@ export default function SuperAdminPage() {
             ================================================================= */}
         {tab === "inventory" && (
           <div className="flex flex-col gap-3">
-            <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center gap-2">
+            <div className="bg-[#141417] rounded-2xl border border-white/[0.08] p-3 flex flex-wrap items-center gap-2">
               <select
                 value={invTenantFilter}
                 onChange={(e) => setInvTenantFilter(e.target.value)}
-                className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium"
+                className="h-10 px-3 rounded-xl border border-white/[0.12] bg-[#141417] text-xs sm:text-sm font-medium"
               >
                 <option value="all">Tüm Firmalar ({db.tenants.length})</option>
                 {db.tenants.map((t) => (
@@ -1327,13 +1328,13 @@ export default function SuperAdminPage() {
               </select>
 
               <div className="relative flex-1 min-w-[180px]">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-[#8E8E93]/70 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={invSearch}
                   onChange={(e) => setInvSearch(e.target.value)}
                   placeholder="Barkod, marka, ürün, firma ara..."
-                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#1e4b75]"
+                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-white/[0.12] text-sm focus:outline-none focus:border-[#0A84FF]"
                 />
               </div>
 
@@ -1344,7 +1345,7 @@ export default function SuperAdminPage() {
                     invTenantFilter !== "all" ? invTenantFilter : db.tenants[0]?.id;
                   if (targetTenantId) openEditProductModal(targetTenantId, null);
                 }}
-                className="h-10 px-3.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-10 px-3.5 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" /> Ürün Ekle
               </button>
@@ -1360,30 +1361,33 @@ export default function SuperAdminPage() {
                   exportToExcel(list, "stoknet-global-envanter.xlsx");
                   showToast(`Global Excel indirildi (${list.length} kayıt).`, "success");
                 }}
-                className="h-10 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-10 px-3 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Download className="w-4 h-4 text-emerald-700" /> Excel
+                <Download className="w-4 h-4 text-[#30D158]" /> Excel
               </button>
 
               <button
                 type="button"
                 onClick={() => setPrintRecords(globalInventory.map((x) => x.record))}
                 disabled={globalInventory.length === 0}
-                className="h-10 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                className="h-10 px-3 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
               >
-                <Tag className="w-4 h-4 text-amber-500" /> Etiket PDF
+                <Tag className="w-4 h-4 text-[#FF9F0A]" /> Etiket PDF
               </button>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs overflow-hidden">
               {globalInventory.length === 0 ? (
-                <div className="p-8 text-center text-sm text-slate-500">
-                  Kriterlere uygun ürün kaydı bulunamadı.
+                <div className="p-4">
+                  <EmptyState
+                    title="Kayıt bulunamadı"
+                    description="Kriterlere uygun ürün kaydı bulunamadı. Filtreleri değiştirerek tekrar deneyin."
+                  />
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs sm:text-sm">
-                    <thead className="bg-slate-50 text-slate-500 text-xs border-b border-slate-200">
+                    <thead className="bg-white/[0.04] text-[#8E8E93] text-xs border-b border-white/[0.08]">
                       <tr>
                         <th className="px-3 py-2.5 font-semibold">Firma</th>
                         <th className="px-3 py-2.5 font-semibold">Barkod</th>
@@ -1393,33 +1397,33 @@ export default function SuperAdminPage() {
                         <th className="px-3 py-2.5 font-semibold text-right">İşlem</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-white/[0.06]">
                       {globalInventory.map(({ tenant, record }) => (
-                        <tr key={`${tenant.id}-${record.id}`} className="hover:bg-slate-50/70">
+                        <tr key={`${tenant.id}-${record.id}`} className="hover:bg-white/[0.05]">
                           <td className="px-3 py-2.5">
-                            <span className="inline-block px-2 py-0.5 rounded-md bg-[#eef5fc] text-[#1e4b75] text-[11px] font-bold">
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-[#0A84FF]/10 text-[#0A84FF] text-[11px] font-bold">
                               {tenant.ad}
                             </span>
-                            <div className="text-[10px] text-slate-400 mt-0.5">
+                            <div className="text-[10px] text-[#8E8E93]/70 mt-0.5">
                               #{record.id} · {record.kullanici}
                             </div>
                           </td>
-                          <td className="px-3 py-2.5 font-mono text-xs text-slate-700">
+                          <td className="px-3 py-2.5 font-mono text-xs text-white/80">
                             {record.barkod}
                           </td>
                           <td className="px-3 py-2.5">
-                            <div className="font-bold text-slate-900">
+                            <div className="font-bold text-white">
                               {record.marka} {record.urunAdi}
                             </div>
-                            <div className="text-[11px] text-slate-500">
+                            <div className="text-[11px] text-[#8E8E93]">
                               {record.olcu ? `${record.olcu} · ` : ""}
                               {record.kategori || "-"} / {record.urunGrubu || "-"}
                             </div>
                           </td>
-                          <td className="px-3 py-2.5 font-mono font-bold text-slate-900">
+                          <td className="px-3 py-2.5 font-mono font-bold text-white">
                             {record.stok}
                           </td>
-                          <td className="px-3 py-2.5 text-xs text-slate-600 whitespace-nowrap">
+                          <td className="px-3 py-2.5 text-xs text-[#8E8E93] whitespace-nowrap">
                             {formatPrice(record.alisFiyati)} / {formatPrice(record.satisFiyati)}
                           </td>
                           <td className="px-3 py-2.5 text-right whitespace-nowrap">
@@ -1428,7 +1432,7 @@ export default function SuperAdminPage() {
                                 type="button"
                                 onClick={() => setPrintRecords([record])}
                                 title="Etiket"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-amber-500 cursor-pointer"
+                                className="p-1.5 rounded-lg border border-white/[0.08] hover:bg-white/[0.09] text-[#FF9F0A] cursor-pointer"
                               >
                                 <Tag className="w-3.5 h-3.5" />
                               </button>
@@ -1436,7 +1440,7 @@ export default function SuperAdminPage() {
                                 type="button"
                                 onClick={() => openEditProductModal(tenant.id, record)}
                                 title="Düzenle"
-                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-[#1e4b75] cursor-pointer"
+                                className="p-1.5 rounded-lg border border-white/[0.08] hover:bg-white/[0.09] text-[#0A84FF] cursor-pointer"
                               >
                                 <Pencil className="w-3.5 h-3.5" />
                               </button>
@@ -1444,7 +1448,7 @@ export default function SuperAdminPage() {
                                 type="button"
                                 onClick={() => handleDeleteGlobalProduct(tenant, record)}
                                 title="Sil"
-                                className="p-1.5 rounded-lg border border-red-200 hover:bg-red-50 text-red-600 cursor-pointer"
+                                className="p-1.5 rounded-lg border border-[#FF453A]/30 hover:bg-[#FF453A]/10 text-[#FF453A] cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1464,15 +1468,15 @@ export default function SuperAdminPage() {
             TAB 4: CANLI SÜREÇ & LOGLAR (GLOBAL AUDIT STREAM)
             ================================================================= */}
         {tab === "logs" && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col gap-3">
+          <div className="bg-[#141417] rounded-2xl border border-white/[0.08] shadow-xs p-4 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-bold text-sm text-slate-900">
+              <h2 className="font-bold text-sm text-white">
                 Platform Geneli Canlı İşlem Akışı
               </h2>
               <select
                 value={logTenantFilter}
                 onChange={(e) => setLogTenantFilter(e.target.value)}
-                className="h-9 px-3 rounded-xl border border-slate-300 bg-white text-xs font-medium"
+                className="h-9 px-3 rounded-xl border border-white/[0.12] bg-[#141417] text-xs font-medium"
               >
                 <option value="all">Tüm Firmalar & Sistem</option>
                 <option value="system">Sadece Sistem</option>
@@ -1484,31 +1488,31 @@ export default function SuperAdminPage() {
               </select>
             </div>
 
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-white/[0.06]">
               {db.globalAuditLogs
                 .filter((l) => logTenantFilter === "all" || l.tenantId === logTenantFilter)
                 .map((log) => (
                   <div key={log.id} className="py-2.5 flex items-start justify-between gap-3 text-xs">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center flex-wrap gap-1.5">
-                        <span className="px-2 py-0.5 rounded bg-[#eef5fc] text-[#1e4b75] font-bold text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-[#0A84FF]/10 text-[#0A84FF] font-bold text-[11px]">
                           {log.tenantAd}
                         </span>
-                        <strong className="text-slate-800">{log.kullanici}</strong>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[11px] text-slate-700">
+                        <strong className="text-white/90">{log.kullanici}</strong>
+                        <span className="px-1.5 py-0.5 rounded bg-white/[0.07] font-mono text-[11px] text-white/80">
                           {log.islem}
                         </span>
                         {log.hedefId !== undefined && (
-                          <span className="font-mono text-slate-400">#id:{log.hedefId}</span>
+                          <span className="font-mono text-[#8E8E93]/70">#id:{log.hedefId}</span>
                         )}
                       </div>
                       {log.detay && (
-                        <div className="text-slate-500 font-mono text-[11px] mt-0.5 break-all">
+                        <div className="text-[#8E8E93] font-mono text-[11px] mt-0.5 break-all">
                           {log.detay}
                         </div>
                       )}
                     </div>
-                    <div className="text-right font-mono text-[11px] text-slate-400 shrink-0">
+                    <div className="text-right font-mono text-[11px] text-[#8E8E93]/70 shrink-0">
                       <div>{log.saat}</div>
                     </div>
                   </div>
@@ -1523,9 +1527,9 @@ export default function SuperAdminPage() {
         {tab === "settings" && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Global Announcement */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col gap-3">
-              <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                <Megaphone className="w-4 h-4 text-amber-500" />
+            <div className="bg-[#141417] rounded-2xl border border-white/[0.08] p-4 flex flex-col gap-3">
+              <h2 className="font-bold text-sm text-white flex items-center gap-2">
+                <Megaphone className="w-4 h-4 text-[#FF9F0A]" />
                 Tüm Firmalara Canlı Duyuru Bandı
               </h2>
               <textarea
@@ -1533,7 +1537,7 @@ export default function SuperAdminPage() {
                 value={announcementInput}
                 onChange={(e) => setAnnouncementInput(e.target.value)}
                 placeholder="Örn: Bu gece 02:00'de bakım çalışması yapılacaktır. (Boş bırakılırsa gizlenir)"
-                className="w-full p-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#1e4b75]"
+                className="w-full p-3 rounded-xl border border-white/[0.12] text-sm focus:outline-none focus:border-[#0A84FF]"
               />
               <button
                 type="button"
@@ -1549,16 +1553,16 @@ export default function SuperAdminPage() {
                   );
                   showToast("Global duyuru güncellendi.", "success");
                 }}
-                className="h-11 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold cursor-pointer"
+                className="h-11 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white text-sm font-bold cursor-pointer"
               >
                 Duyuruyu Yayınla / Güncelle
               </button>
             </div>
 
             {/* Super Admin Security & Backup */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col gap-4">
+            <div className="bg-[#141417] rounded-2xl border border-white/[0.08] p-4 flex flex-col gap-4">
               <div>
-                <h2 className="font-bold text-sm text-slate-900 mb-2">Süper Admin PIN Değiştir</h2>
+                <h2 className="font-bold text-sm text-white mb-2">Süper Admin PIN Değiştir</h2>
                 <div className="flex items-center gap-2">
                   <input
                     type="password"
@@ -1566,7 +1570,7 @@ export default function SuperAdminPage() {
                     value={newAdminPin}
                     onChange={(e) => setNewAdminPin(e.target.value)}
                     placeholder="Yeni PIN (min 4 hane)"
-                    className="flex-1 h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                    className="flex-1 h-11 px-3 rounded-xl border border-white/[0.12] text-sm"
                   />
                   <button
                     type="button"
@@ -1579,16 +1583,16 @@ export default function SuperAdminPage() {
                       setNewAdminPin("");
                       showToast("Süper Admin PIN güncellendi.", "success");
                     }}
-                    className="h-11 px-4 rounded-xl bg-[#1e4b75] text-white text-xs font-bold cursor-pointer"
+                    className="h-11 px-4 rounded-xl bg-[#0A84FF] text-white text-xs font-bold cursor-pointer"
                   >
                     Güncelle
                   </button>
                 </div>
               </div>
 
-              <div className="border-t border-slate-100 pt-3 flex flex-col gap-2">
-                <h2 className="font-bold text-sm text-slate-900">Tam SaaS Yedekleme (JSON)</h2>
-                <p className="text-xs text-slate-500">
+              <div className="border-t border-white/[0.06] pt-3 flex flex-col gap-2">
+                <h2 className="font-bold text-sm text-white">Tam SaaS Yedekleme (JSON)</h2>
+                <p className="text-xs text-[#8E8E93]">
                   Tüm firmaları, ürünleri, kullanıcıları ve ayarları tek JSON dosyasında yedekleyin
                   veya geri yükleyin.
                 </p>
@@ -1596,16 +1600,16 @@ export default function SuperAdminPage() {
                   <button
                     type="button"
                     onClick={handleDownloadBackup}
-                    className="h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="h-11 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Download className="w-4 h-4 text-emerald-600" /> Yedek İndir
+                    <Download className="w-4 h-4 text-[#30D158]" /> Yedek İndir
                   </button>
                   <button
                     type="button"
                     onClick={() => backupInputRef.current?.click()}
-                    className="h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="h-11 rounded-xl border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/90 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Upload className="w-4 h-4 text-[#1e4b75]" /> Yedek Yükle
+                    <Upload className="w-4 h-4 text-[#0A84FF]" /> Yedek Yükle
                   </button>
                 </div>
               </div>
@@ -1618,9 +1622,9 @@ export default function SuperAdminPage() {
           CREATE TENANT MODAL
           =================================================================== */}
       {createTenantOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-3 bg-[#1e4b75] text-white">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="w-full max-w-md bg-[#141417] rounded-2xl shadow-2xl border border-white/[0.08] overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 bg-[#141417] text-white border-b border-white/[0.08]">
               <span className="font-bold text-sm">Yeni SaaS Firması Oluştur</span>
               <button
                 type="button"
@@ -1637,7 +1641,7 @@ export default function SuperAdminPage() {
                 value={newTenantForm.ad}
                 onChange={(e) => setNewTenantForm((p) => ({ ...p, ad: e.target.value }))}
                 placeholder="Firma Adı (ör. Anadolu Hırdavat)"
-                className="h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                className="h-11 px-3 rounded-xl border border-white/[0.12] text-sm"
               />
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -1645,14 +1649,14 @@ export default function SuperAdminPage() {
                   value={newTenantForm.sektor}
                   onChange={(e) => setNewTenantForm((p) => ({ ...p, sektor: e.target.value }))}
                   placeholder="Sektör"
-                  className="h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                  className="h-11 px-3 rounded-xl border border-white/[0.12] text-sm"
                 />
                 <input
                   type="text"
                   value={newTenantForm.yetkiliAdi}
                   onChange={(e) => setNewTenantForm((p) => ({ ...p, yetkiliAdi: e.target.value }))}
                   placeholder="Yetkili Adı"
-                  className="h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                  className="h-11 px-3 rounded-xl border border-white/[0.12] text-sm"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -1661,14 +1665,14 @@ export default function SuperAdminPage() {
                   value={newTenantForm.telefon}
                   onChange={(e) => setNewTenantForm((p) => ({ ...p, telefon: e.target.value }))}
                   placeholder="Telefon"
-                  className="h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                  className="h-11 px-3 rounded-xl border border-white/[0.12] text-sm"
                 />
                 <input
                   type="email"
                   value={newTenantForm.eposta}
                   onChange={(e) => setNewTenantForm((p) => ({ ...p, eposta: e.target.value }))}
                   placeholder="E-posta"
-                  className="h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                  className="h-11 px-3 rounded-xl border border-white/[0.12] text-sm"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -1677,7 +1681,7 @@ export default function SuperAdminPage() {
                   onChange={(e) =>
                     setNewTenantForm((p) => ({ ...p, plan: e.target.value as PlanTier }))
                   }
-                  className="h-11 px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                  className="h-11 px-3 rounded-xl border border-white/[0.12] text-sm bg-[#141417]"
                 >
                   <option value="Başlangıç">Başlangıç (Deneme)</option>
                   <option value="Profesyonel">Profesyonel</option>
@@ -1689,12 +1693,12 @@ export default function SuperAdminPage() {
                   value={newTenantForm.adminPin}
                   onChange={(e) => setNewTenantForm((p) => ({ ...p, adminPin: e.target.value }))}
                   placeholder="Admin PIN (1234)"
-                  className="h-11 px-3 rounded-xl border border-slate-300 text-sm"
+                  className="h-11 px-3 rounded-xl border border-white/[0.12] text-sm"
                 />
               </div>
               <button
                 type="submit"
-                className="w-full h-11 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white font-bold text-sm cursor-pointer"
+                className="w-full h-11 rounded-xl bg-[#0A84FF] hover:bg-[#0070E0] text-white font-bold text-sm cursor-pointer"
               >
                 Firmayı Oluştur
               </button>
@@ -1707,9 +1711,9 @@ export default function SuperAdminPage() {
           EDIT / ADD GLOBAL PRODUCT MODAL
           =================================================================== */}
       {editProductModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90dvh] flex flex-col">
-            <div className="flex items-center justify-between px-4 py-3 bg-[#1e4b75] text-white">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="w-full max-w-md bg-[#141417] rounded-2xl shadow-2xl border border-white/[0.08] overflow-hidden max-h-[90dvh] flex flex-col">
+            <div className="flex items-center justify-between px-4 py-3 bg-[#141417] text-white border-b border-white/[0.08]">
               <span className="font-bold text-sm">
                 {editProductModal.record
                   ? `Ürün Düzenle (#${editProductModal.record.id})`
@@ -1735,7 +1739,7 @@ export default function SuperAdminPage() {
                       prev ? { ...prev, tenantId: e.target.value } : null
                     )
                   }
-                  className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm font-medium"
+                  className="h-10 px-3 rounded-xl border border-white/[0.12] bg-[#141417] text-sm font-medium"
                 >
                   {db.tenants.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -1749,7 +1753,7 @@ export default function SuperAdminPage() {
                 value={productForm.barkod}
                 onChange={(e) => setProductForm((p) => ({ ...p, barkod: e.target.value }))}
                 placeholder="Barkod (boş bırakılırsa sistem üretir)"
-                className="h-10 px-3 rounded-xl border border-slate-300 text-sm font-mono"
+                className="h-10 px-3 rounded-xl border border-white/[0.12] text-sm font-mono"
               />
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -1758,14 +1762,14 @@ export default function SuperAdminPage() {
                   value={productForm.marka}
                   onChange={(e) => setProductForm((p) => ({ ...p, marka: e.target.value }))}
                   placeholder="Marka"
-                  className="h-10 px-3 rounded-xl border border-slate-300 text-sm"
+                  className="h-10 px-3 rounded-xl border border-white/[0.12] text-sm"
                 />
                 <input
                   type="text"
                   value={productForm.olcu}
                   onChange={(e) => setProductForm((p) => ({ ...p, olcu: e.target.value }))}
                   placeholder="Ölçü / Ebat"
-                  className="h-10 px-3 rounded-xl border border-slate-300 text-sm"
+                  className="h-10 px-3 rounded-xl border border-white/[0.12] text-sm"
                 />
               </div>
               <input
@@ -1773,7 +1777,7 @@ export default function SuperAdminPage() {
                 value={productForm.urunAdi}
                 onChange={(e) => setProductForm((p) => ({ ...p, urunAdi: e.target.value }))}
                 placeholder="Ürün Adı"
-                className="h-10 px-3 rounded-xl border border-slate-300 text-sm"
+                className="h-10 px-3 rounded-xl border border-white/[0.12] text-sm"
               />
               <div className="grid grid-cols-3 gap-2">
                 <input
@@ -1781,21 +1785,21 @@ export default function SuperAdminPage() {
                   value={productForm.stok}
                   onChange={(e) => setProductForm((p) => ({ ...p, stok: e.target.value }))}
                   placeholder="Stok"
-                  className="h-10 px-3 rounded-xl border border-slate-300 text-sm font-mono font-bold"
+                  className="h-10 px-3 rounded-xl border border-white/[0.12] text-sm font-mono font-bold"
                 />
                 <input
                   type="text"
                   value={productForm.alisFiyati}
                   onChange={(e) => setProductForm((p) => ({ ...p, alisFiyati: e.target.value }))}
                   placeholder="Alış (₺)"
-                  className="h-10 px-3 rounded-xl border border-slate-300 text-sm"
+                  className="h-10 px-3 rounded-xl border border-white/[0.12] text-sm"
                 />
                 <input
                   type="text"
                   value={productForm.satisFiyati}
                   onChange={(e) => setProductForm((p) => ({ ...p, satisFiyati: e.target.value }))}
                   placeholder="Satış (₺)"
-                  className="h-10 px-3 rounded-xl border border-slate-300 text-sm"
+                  className="h-10 px-3 rounded-xl border border-white/[0.12] text-sm"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -1804,19 +1808,19 @@ export default function SuperAdminPage() {
                   value={productForm.kategori}
                   onChange={(e) => setProductForm((p) => ({ ...p, kategori: e.target.value }))}
                   placeholder="Kategori"
-                  className="h-10 px-3 rounded-xl border border-slate-300 text-sm"
+                  className="h-10 px-3 rounded-xl border border-white/[0.12] text-sm"
                 />
                 <input
                   type="text"
                   value={productForm.urunGrubu}
                   onChange={(e) => setProductForm((p) => ({ ...p, urunGrubu: e.target.value }))}
                   placeholder="Ürün Grubu"
-                  className="h-10 px-3 rounded-xl border border-slate-300 text-sm"
+                  className="h-10 px-3 rounded-xl border border-white/[0.12] text-sm"
                 />
               </div>
               <button
                 type="submit"
-                className="mt-1 w-full h-11 rounded-xl bg-[#1f8f45] hover:bg-[#187638] text-white font-bold text-sm cursor-pointer"
+                className="mt-1 w-full h-11 rounded-xl bg-[#30D158] hover:bg-[#28b94b] text-black font-bold text-sm cursor-pointer"
               >
                 Kaydet
               </button>

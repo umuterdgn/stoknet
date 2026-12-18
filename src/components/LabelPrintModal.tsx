@@ -19,10 +19,10 @@ export function LabelPrintModal({ records, onClose }: LabelPrintModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 print:static print:inset-auto print:bg-white print:p-0">
-      <div className="w-full max-w-lg max-h-[90dvh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden print:max-w-none print:max-h-none print:shadow-none print:border-0 print:rounded-none">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 print:static print:inset-auto print:bg-white print:p-0">
+      <div className="w-full max-w-lg max-h-[90dvh] bg-[#141417] rounded-2xl shadow-2xl border border-white/[0.08] flex flex-col overflow-hidden print:max-w-none print:max-h-none print:shadow-none print:border-0 print:rounded-none print:bg-white print:block">
         {/* Modal Header (hidden in print) */}
-        <div className="flex items-center justify-between px-4 py-3 bg-[#1e4b75] text-white no-print">
+        <div className="flex items-center justify-between px-4 py-3 bg-[#0A0A0C] border-b border-white/[0.08] text-white no-print">
           <div className="font-semibold text-sm">
             Etiket Önizleme ({records.length} adet)
           </div>
@@ -30,7 +30,7 @@ export function LabelPrintModal({ records, onClose }: LabelPrintModalProps) {
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0A84FF] hover:bg-[#0070E0] text-white text-xs font-semibold transition-colors cursor-pointer"
             >
               <Printer className="w-4 h-4" />
               Yazdır / PDF
@@ -38,7 +38,7 @@ export function LabelPrintModal({ records, onClose }: LabelPrintModalProps) {
             <button
               type="button"
               onClick={onClose}
-              className="p-1 rounded-lg hover:bg-white/15 transition-colors"
+              className="p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
               aria-label="Kapat"
             >
               <X className="w-5 h-5" />
@@ -51,7 +51,7 @@ export function LabelPrintModal({ records, onClose }: LabelPrintModalProps) {
           {records.map((item) => (
             <div
               key={item.id}
-              className="border border-slate-300 rounded-xl p-3 bg-white flex flex-col items-center text-center break-inside-avoid print:border-slate-400"
+              className="border border-slate-300 rounded-xl p-3 bg-white text-slate-900 flex flex-col items-center text-center break-inside-avoid print:border-slate-400"
             >
               <div className="w-full flex items-center justify-between text-[10px] text-slate-500 mb-1">
                 <span>#{item.id}</span>
@@ -67,7 +67,7 @@ export function LabelPrintModal({ records, onClose }: LabelPrintModalProps) {
                 <BarcodeSvg value={item.barkod} height={42} width={1.45} fontSize={11} />
               </div>
               {item.satisFiyati !== null && (
-                <div className="text-sm font-extrabold text-[#1e4b75] mt-0.5">
+                <div className="text-sm font-extrabold text-[#0A84FF] mt-0.5 tabular-nums">
                   {formatPrice(item.satisFiyati)}
                 </div>
               )}
@@ -78,4 +78,3 @@ export function LabelPrintModal({ records, onClose }: LabelPrintModalProps) {
     </div>
   );
 }
-

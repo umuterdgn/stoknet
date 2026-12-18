@@ -35,25 +35,25 @@ export function QrCodeBlock({ url }: QrCodeBlockProps) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-start gap-2 text-sm text-slate-700 leading-snug">
-        <Globe className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+      <div className="flex items-start gap-2 text-sm text-white/80 leading-snug">
+        <Globe className="w-4 h-4 text-[#0A84FF] shrink-0 mt-0.5" />
         <div className="flex-1 min-w-0">
-          <div className="text-slate-600 text-xs mb-1">Uygulama Erişim Bağlantısı:</div>
+          <div className="text-[#8E8E93] text-xs mb-1">Uygulama Erişim Bağlantısı:</div>
           <div className="flex flex-wrap items-center gap-2">
             <a
               href={url}
               target="_blank"
               rel="noreferrer"
-              className="text-blue-700 underline font-medium break-all text-sm"
+              className="text-[#0A84FF] underline font-medium break-all text-sm"
             >
               {url}
             </a>
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium active:scale-95 transition-all"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-white/[0.12] bg-[#141417] hover:bg-white/[0.06] text-white/80 text-xs font-medium active:scale-95 transition-all"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? <Check className="w-3.5 h-3.5 text-[#30D158]" /> : <Copy className="w-3.5 h-3.5" />}
               {copied ? "Kopyalandı" : "Kopyala"}
             </button>
           </div>
@@ -62,11 +62,11 @@ export function QrCodeBlock({ url }: QrCodeBlockProps) {
 
       {qrDataUrl && (
         <div className="flex flex-col items-center py-2">
-          <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-sm">
+          <div className="p-3 bg-[#141417] rounded-2xl border border-white/[0.08] shadow-sm">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={qrDataUrl} alt="Bağlantı QR Kodu" className="w-48 h-48 block" />
           </div>
-          <p className="text-xs text-slate-500 text-center mt-2.5 max-w-xs">
+          <p className="text-xs text-[#8E8E93] text-center mt-2.5 max-w-xs">
             Personel bu QR kodu telefon kamerasıyla okutarak doğrudan sisteme bağlanabilir.
           </p>
         </div>
@@ -85,9 +85,9 @@ export function QrCodeModal({ open, url, onClose }: QrCodeModalProps) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-      <div className="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 bg-[#1e4b75] text-white">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+      <div className="w-full max-w-sm bg-[#141417] rounded-2xl shadow-2xl border border-white/[0.08] overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 bg-[#141417] text-white border-b border-white/[0.08]">
           <span className="font-semibold text-sm">Bağlantı & QR Kod</span>
           <button
             type="button"
