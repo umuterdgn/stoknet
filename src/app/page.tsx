@@ -64,7 +64,7 @@ import {
   importFromExcel,
   parsePrice,
 } from "@/lib/barcode-utils";
-import { processImage, readBarcodeFromImage } from "@/actions/process-image";
+import { scanBarcodeLocally, scanLabelLocally } from "@/lib/local-ocr";
 import {
   checkSheetsConfig,
   saveRecordToSheets,
@@ -108,6 +108,7 @@ export default function StokNetApp() {
   // UI & async states
   const [isOcrLoading, setIsOcrLoading] = useState(false);
   const [ocrMessage, setOcrMessage] = useState<string | null>(null);
+  const [ocrProgress, setOcrProgress] = useState<number>(0);
   const [isSavingRecord, setIsSavingRecord] = useState(false);
   const [isSyncingSheets, setIsSyncingSheets] = useState(false);
   const [sheetsConfig, setSheetsConfig] = useState<SheetsConfigStatus | null>(null);
@@ -302,33 +303,57 @@ export default function StokNetApp() {
     return compressImage(raw, 640, 480, 0.55);
   };
 
-  // Check OCR quota before running Gemini Vision
-  const checkOcrQuota = (): boolean => {
-    if (!activeTenant) return false;
-    if (activeTenant.aylikOcrKullanim >= activeTenant.limitler.ocrHakkiAylik) {
-      showToast(
-        `Aylık OCR hakkınız doldu (${activeTenant.aylikOcrKullanim}/${activeTenant.limitler.ocrHakkiAylik}). Plan yükseltmek için Süper Admin ile görüşün.`,
-        "error"
-      );
-      return false;
-    }
-    return true;
-  };
-
-  const incrementOcrUsage = (detail: string) => {
+  // Local OCR is 100% free & unlimited (runs in browser Web Worker; zero API cost / zero quota)
+  const logLocalOcrUsage = (detail: string) => {
     mutateTenant(
       (t) => ({ ...t, aylikOcrKullanim: t.aylikOcrKullanim + 1 }),
-      { islem: "ocr", detay: detail }
+      { islem: "yerel_ocr", detay: detail }
     );
   };
+
+  // Auto-fill missing fields if scanned barcode matches an existing product in this company's DB
+  const applyBarcodeMatchFromDb = useCallback(
+    (code: string) => {
+      const existing = records.find((r) => r.barkod === code);
+      if (!existing) return false;
+      setDraft((prev) => ({
+        ...prev,
+        barkod: code,
+        barkodTipi: "okunan",
+        marka: prev.marka.trim() ? prev.marka : existing.marka === "Markasız" ? "" : existing.marka,
+        urunAdi: prev.urunAdi.trim() ? prev.urunAdi : existing.urunAdi,
+        olcu: prev.olcu.trim() ? prev.olcu : existing.olcu,
+        kategori: prev.kategori.trim() ? prev.kategori : existing.kategori,
+        urunGrubu: prev.urunGrubu.trim() ? prev.urunGrubu : existing.urunGrubu,
+        alisFiyati:
+          prev.alisFiyati.trim() || existing.alisFiyati === null
+            ? prev.alisFiyati
+            : String(existing.alisFiyati),
+        satisFiyati:
+          prev.satisFiyati.trim() || existing.satisFiyati === null
+            ? prev.satisFiyati
+            : String(existing.satisFiyati),
+      }));
+      return true;
+    },
+    [records]
+  );
 
   // STEP 1: Barcode handlers
   const handleBarcodeDetected = useCallback(
     (code: string) => {
-      setDraft((prev) => ({ ...prev, barkod: code, barkodTipi: "okunan" }));
-      showToast(`Barkod okundu: ${code}`, "success");
+      const matched = applyBarcodeMatchFromDb(code);
+      if (!matched) {
+        setDraft((prev) => ({ ...prev, barkod: code, barkodTipi: "okunan" }));
+      }
+      showToast(
+        matched
+          ? `Barkod okundu (${code}) ve kayıtlı ürün bilgileri dolduruldu!`
+          : `Barkod okundu: ${code}`,
+        "success"
+      );
     },
-    [showToast]
+    [applyBarcodeMatchFromDb, showToast]
   );
 
   const handleGenerateSystemBarcode = () => {
@@ -350,16 +375,26 @@ export default function StokNetApp() {
   };
 
   const runBarcodeOcr = async (rawOrCompressed: string) => {
-    if (!checkOcrQuota()) return;
     setIsOcrLoading(true);
-    setOcrMessage("Barkod okunuyor...");
+    setOcrProgress(10);
+    setOcrMessage("Barkod cihaz içinde okunuyor...");
     try {
-      const compressed = await compressImage(rawOrCompressed, 640, 480, 0.6);
-      const code = await readBarcodeFromImage(compressed);
-      incrementOcrUsage(`Barkod OCR: ${code || "boş"}`);
+      const code = await scanBarcodeLocally(rawOrCompressed, (pct, msg) => {
+        setOcrProgress(pct);
+        setOcrMessage(msg);
+      });
       if (code) {
-        setDraft((prev) => ({ ...prev, barkod: code, barkodTipi: "okunan" }));
-        showToast(`Barkod okundu: ${code}`, "success");
+        logLocalOcrUsage(`Yerel Barkod OCR: ${code}`);
+        const matched = applyBarcodeMatchFromDb(code);
+        if (!matched) {
+          setDraft((prev) => ({ ...prev, barkod: code, barkodTipi: "okunan" }));
+        }
+        showToast(
+          matched
+            ? `Barkod okundu (${code}) ve kayıtlı ürün bilgileri dolduruldu!`
+            : `Barkod okundu: ${code}`,
+          "success"
+        );
       } else {
         showToast("Görüntüde okunabilir barkod bulunamadı.", "error");
       }
@@ -368,6 +403,7 @@ export default function StokNetApp() {
     } finally {
       setIsOcrLoading(false);
       setOcrMessage(null);
+      setOcrProgress(0);
     }
   };
 
@@ -392,33 +428,58 @@ export default function StokNetApp() {
     }
   };
 
-  // STEP 2: Brand & Product OCR handlers
+  // STEP 2: 100% Free, Quota-Free, On-Device Local OCR (fills only missing fields!)
   const runProductLabelOcr = async (imageDataUrl: string) => {
-    if (!checkOcrQuota()) return;
     setIsOcrLoading(true);
-    setOcrMessage("Etiket ve yazılar yapay zeka ile okunuyor...");
+    setOcrProgress(8);
+    setOcrMessage("Etiket cihaz içinde okunuyor (ücretsiz & sınırsız)...");
     try {
-      const compressed = await compressImage(imageDataUrl, 640, 480, 0.55);
-      const res = await processImage(compressed);
-      incrementOcrUsage(`Etiket OCR: ${res.marka || ""} ${res.urunAdi || ""}`.trim());
+      const [res, thumb] = await Promise.all([
+        scanLabelLocally(imageDataUrl, records, (pct, msg) => {
+          setOcrProgress(pct);
+          setOcrMessage(msg);
+        }),
+        compressImage(imageDataUrl, 480, 360, 0.5),
+      ]);
+
+      logLocalOcrUsage(`Yerel OCR: ${res.marka || ""} ${res.urunAdi || ""}`.trim() || "Tarama");
+
+      // Check if detected barcode matches an existing product in this company's DB
+      const matchedExisting = res.barkod
+        ? records.find((r) => r.barkod === res.barkod)
+        : undefined;
+
+      // Only fill missing fields so user's manual entries are never overwritten
       setDraft((prev) => ({
         ...prev,
-        marka: res.marka || prev.marka,
-        urunAdi: res.urunAdi || prev.urunAdi,
-        olcu: res.olcu || prev.olcu,
-        barkod: prev.barkod || res.barkod || "",
-        barkodTipi: prev.barkod ? prev.barkodTipi : res.barkod ? "okunan" : prev.barkodTipi,
+        marka:
+          prev.marka.trim() ||
+          res.marka ||
+          (matchedExisting && matchedExisting.marka !== "Markasız" ? matchedExisting.marka : ""),
+        urunAdi: prev.urunAdi.trim() || res.urunAdi || matchedExisting?.urunAdi || "",
+        olcu: prev.olcu.trim() || res.olcu || matchedExisting?.olcu || "",
+        barkod: prev.barkod.trim() || res.barkod || "",
+        barkodTipi: prev.barkod.trim()
+          ? prev.barkodTipi
+          : res.barkod
+            ? "okunan"
+            : prev.barkodTipi,
+        kategori: prev.kategori.trim() || matchedExisting?.kategori || "",
+        urunGrubu: prev.urunGrubu.trim() || matchedExisting?.urunGrubu || "",
+        fotograf: prev.fotograf || thumb,
       }));
-      if (res.marka || res.urunAdi || res.olcu) {
-        showToast("Etiket bilgileri okundu ve dolduruldu!", "success");
+
+      if (res.marka || res.urunAdi || res.olcu || res.barkod) {
+        showToast("Eksik alanlar yerel OCR ile otomatik dolduruldu!", "success");
       } else {
-        showToast("Etiketten metin okunamadı, elle girebilirsiniz.", "info");
+        showToast("Fotoğraf eklendi, net metin okunamadı — elle düzenleyebilirsiniz.", "info");
       }
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "OCR hatası oluştu.", "error");
+      showToast(err instanceof Error ? err.message : "Yerel OCR hatası oluştu.", "error");
     } finally {
       setIsOcrLoading(false);
       setOcrMessage(null);
+      setOcrProgress(0);
     }
   };
 
@@ -1035,16 +1096,22 @@ export default function StokNetApp() {
         </div>
       )}
 
-      {/* OCR Loading Overlay */}
+      {/* OCR Loading Overlay (100% Free Local Web Worker OCR with live progress) */}
       {isOcrLoading && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
           <div className="bg-white rounded-2xl p-6 shadow-2xl border border-slate-200 flex flex-col items-center gap-3 max-w-xs w-full text-center">
             <Loader2 className="w-9 h-9 text-[#1e4b75] animate-spin" />
             <div className="font-bold text-slate-900 text-sm">
-              {ocrMessage || "Görüntü işleniyor..."}
+              {ocrMessage || "Etiket okunuyor..."}
             </div>
-            <p className="text-xs text-slate-500">
-              Görüntü sıkıştırıldı ve Gemini Vision ile analiz ediliyor.
+            <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className="h-full bg-[#1e4b75] transition-all duration-200"
+                style={{ width: `${Math.max(8, ocrProgress)}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Cihaz içi ücretsiz yerel OCR (sınırsız · kotasız · sunucu beklemez)
             </p>
           </div>
         </div>
@@ -1274,19 +1341,24 @@ export default function StokNetApp() {
             {/* STEP 2: MARKA & ÜRÜN ADI */}
             {step === 2 && (
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
-                <div>
-                  <h1 className="text-lg font-bold text-[#1e4b75]">2. Marka & Ürün Adı</h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Barkod:{" "}
-                    {draft.barkod ? (
-                      <span className="font-mono font-semibold text-slate-700">
-                        {draft.barkod}
-                        {draft.barkodTipi === "sistem" ? " (sistem)" : ""}
-                      </span>
-                    ) : (
-                      "— (sistem atayacak)"
-                    )}
-                  </p>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h1 className="text-lg font-bold text-[#1e4b75]">2. Marka & Ürün Adı</h1>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Barkod:{" "}
+                      {draft.barkod ? (
+                        <span className="font-mono font-semibold text-slate-700">
+                          {draft.barkod}
+                          {draft.barkodTipi === "sistem" ? " (sistem)" : ""}
+                        </span>
+                      ) : (
+                        "— (sistem atayacak)"
+                      )}
+                    </p>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
+                    Ücretsiz · Kotasız OCR
+                  </span>
                 </div>
 
                 <LiveCameraBox
