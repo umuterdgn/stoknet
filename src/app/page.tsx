@@ -492,7 +492,7 @@ export default function StokNetApp() {
             (resolve) =>
               setTimeout(
                 () => resolve({ success: false, marka: "", urunAdi: "", olcu: "", barkod: "" }),
-                12000
+                18000
               )
           ),
         ]);
@@ -532,15 +532,15 @@ export default function StokNetApp() {
       // Check if detected barcode matches an existing product in this company's DB
       const matchedExisting = barkod ? records.find((r) => r.barkod === barkod) : undefined;
 
-      // Only fill missing fields so user's manual entries are never overwritten
+      // Populate newly recognized fields; preserve existing values for fields not found in photo
       setDraft((prev) => ({
         ...prev,
         marka:
-          prev.marka.trim() ||
           marka ||
+          prev.marka.trim() ||
           (matchedExisting && matchedExisting.marka !== "Markasız" ? matchedExisting.marka : ""),
-        urunAdi: prev.urunAdi.trim() || urunAdi || matchedExisting?.urunAdi || "",
-        olcu: prev.olcu.trim() || olcu || matchedExisting?.olcu || "",
+        urunAdi: urunAdi || prev.urunAdi.trim() || matchedExisting?.urunAdi || "",
+        olcu: olcu || prev.olcu.trim() || matchedExisting?.olcu || "",
         barkod: prev.barkod.trim() || barkod || "",
         barkodTipi: prev.barkod.trim()
           ? prev.barkodTipi
@@ -549,7 +549,7 @@ export default function StokNetApp() {
             : prev.barkodTipi,
         kategori: prev.kategori.trim() || matchedExisting?.kategori || "",
         urunGrubu: prev.urunGrubu.trim() || matchedExisting?.urunGrubu || "",
-        fotograf: prev.fotograf || thumb,
+        fotograf: thumb || prev.fotograf,
       }));
 
       if (usedSource === "ai") {

@@ -12,8 +12,7 @@ export interface OcrResult {
 }
 
 const VISION_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
+  "gemini-3.5-flash-lite",
   "gemini-3.8-flash",
 ];
 
@@ -71,6 +70,10 @@ export async function processImage(
     try {
       const response = await client.models.generateContent({
         model,
+        config: {
+          responseMimeType: "application/json",
+          temperature: 0.1,
+        },
         contents: [
           prompt,
           {
@@ -143,6 +146,10 @@ export async function readBarcodeFromImage(
     try {
       const response = await client.models.generateContent({
         model,
+        config: {
+          responseMimeType: "application/json",
+          temperature: 0.1,
+        },
         contents: [
           prompt,
           { inlineData: { data: base64Data, mimeType: "image/jpeg" } },
