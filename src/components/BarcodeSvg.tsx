@@ -59,7 +59,7 @@ export function BarcodeSvg({
 
   if (!value) {
     return (
-      <div className="text-xs text-slate-400 italic py-2">Barkod yok</div>
+      <div className="text-xs text-[#8E8E93] italic py-2">Barkod yok</div>
     );
   }
 
