@@ -2,99 +2,164 @@
 import { GoogleGenAI } from "@google/genai";
 
 export interface OcrResult {
+  success: boolean;
+  source?: "ai";
   marka: string;
   urunAdi: string;
   olcu: string;
   barkod: string;
+  error?: string;
 }
 
-export async function processImage(base64Image: string, requestId?: string): Promise<OcrResult> {
-  const reqId = requestId || `req_srv_${Date.now()}`;
-  console.log(`[RequestID: ${reqId}] Backend: processImage çağrısı alındı. Payload: ~${Math.round(base64Image.length / 1024)} KB`);
+const VISION_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
+  "gemini-3.8-flash",
+];
 
+function extractJsonObject(text: string): Record<string, unknown> | null {
+  const cleaned = text.replace(/```json/gi, "").replace(/```/g, "").trim();
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      console.error(`[RequestID: ${reqId}] Backend: GEMINI_API_KEY tanımlı değil.`);
-      throw new Error('GEMINI_API_KEY bulunamadı. Lütfen .env.local dosyasını kontrol edin.');
+    return JSON.parse(cleaned) as Record<string, unknown>;
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
     }
+    return null;
+  }
+}
 
-    const client = new GoogleGenAI({ apiKey });
-    const base64Data = base64Image.replace(/^data:image\/\w+;base64,/, '');
-    const prompt =
-      'Sen bir hırdavat ve elektrik deposu envanter asistanısın. Bu fotoğraftaki ürünün etiketini, yazısını ve varsa barkodunu oku. Bana SADECE geçerli JSON formatında şu 4 alanı dön, başka hiçbir metin veya markdown ekleme: {"marka": "Üretici veya marka adı (yoksa boş bırak)", "urunAdi": "Ürünün tam modeli, çeşidi ve açıklaması", "olcu": "Varsa ölçü, ebat, ağırlık, hacim veya watt değeri (ör. 400 mm, 25 lt, 8x120 mm, 500 ml), yoksa boş bırak", "barkod": "Resimde okunabilir bir barkod numarası varsa rakamları yaz, yoksa boş bırak"}';
+export async function processImage(
+  base64Image: string,
+  requestId?: string
+): Promise<OcrResult> {
+  const reqId = requestId || `req_${Date.now()}`;
+  const apiKey = process.env.GEMINI_API_KEY;
 
-    const response = await client.models.generateContent({
-      model: "gemini-3.8-flash",
-      contents: [
-        prompt,
-        {
-          inlineData: {
-            data: base64Data,
-            mimeType: "image/jpeg",
-          },
-        },
-      ],
-    });
-
-    const resAny = response as { text?: string | (() => string) };
-    const responseText = typeof resAny?.text === 'function' ? resAny.text() : resAny?.text;
-    if (!responseText) {
-      throw new Error('Yapay zeka boş yanıt döndürdü.');
-    }
-
-    const cleanedText = responseText.replace(/```json/gi, '').replace(/```/g, '').trim();
-    const parsed = JSON.parse(cleanedText);
-
+  if (!apiKey) {
     return {
-      marka: typeof parsed?.marka === 'string' ? parsed.marka.trim() : '',
-      urunAdi: typeof parsed?.urunAdi === 'string' ? parsed.urunAdi.trim() : '',
-      olcu: typeof parsed?.olcu === 'string' ? parsed.olcu.trim() : '',
-      barkod: typeof parsed?.barkod === 'string' ? parsed.barkod.trim() : '',
+      success: false,
+      marka: "",
+      urunAdi: "",
+      olcu: "",
+      barkod: "",
+      error: "GEMINI_API_KEY tanımlı değil.",
     };
-  } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : 'Görüntü işlenirken bir hata oluştu.';
-    console.error(`[RequestID: ${reqId}] Backend Hatası:`, msg);
-    throw new Error(msg);
   }
+
+  const client = new GoogleGenAI({ apiKey });
+  const base64Data = base64Image.replace(/^data:image\/\w+;base64,/, "");
+
+  const prompt = [
+    "Sen uzman bir depo ve ürün etiket okuma asistanısın.",
+    "Fotoğraftaki ARKA PLANI, insanları, yüzleri, kıyafetleri veya elleri TAMAMEN YOKSAY.",
+    "SADECE elde tutulan veya kadrajdaki ÜRÜNÜN kutusuna, ambalajına, etiketine ve üzerindeki yazılara odaklan.",
+    "Ürünün markasını, ürün adını/modelini, varsa ölçü/ebat/miktar/ağırlık/watt bilgisini ve varsa barkod numarasını oku.",
+    "Eğer bir alan fotoğrafta net okunamıyorsa BOŞ STRING (\"\") bırak; ASLA rastgele harf veya anlamsız metin uydurma.",
+    'SADECE şu geçerli JSON formatını döndür: {"marka": "", "urunAdi": "", "olcu": "", "barkod": ""}',
+  ].join(" ");
+
+  let lastError = "Görüntü analiz edilemedi.";
+
+  for (const model of VISION_MODELS) {
+    try {
+      const response = await client.models.generateContent({
+        model,
+        contents: [
+          prompt,
+          {
+            inlineData: {
+              data: base64Data,
+              mimeType: "image/jpeg",
+            },
+          },
+        ],
+      });
+
+      const resAny = response as { text?: string | (() => string) };
+      const responseText = typeof resAny?.text === "function" ? resAny.text() : resAny?.text;
+      if (!responseText) {
+        lastError = "Boş yanıt döndü.";
+        continue;
+      }
+
+      const parsed = extractJsonObject(responseText);
+      if (!parsed) {
+        lastError = "JSON ayrıştırılamadı.";
+        continue;
+      }
+
+      console.log(`[RequestID: ${reqId}] Vision OCR başarılı (${model})`);
+
+      return {
+        success: true,
+        source: "ai",
+        marka: typeof parsed.marka === "string" ? parsed.marka.trim() : "",
+        urunAdi: typeof parsed.urunAdi === "string" ? parsed.urunAdi.trim() : "",
+        olcu: typeof parsed.olcu === "string" ? parsed.olcu.trim() : "",
+        barkod:
+          typeof parsed.barkod === "string"
+            ? parsed.barkod.replace(/\s+/g, "").trim()
+            : "",
+      };
+    } catch (err: unknown) {
+      lastError = err instanceof Error ? err.message : String(err);
+      console.warn(`[RequestID: ${reqId}] Model ${model} başarısız: ${lastError}`);
+    }
+  }
+
+  return {
+    success: false,
+    marka: "",
+    urunAdi: "",
+    olcu: "",
+    barkod: "",
+    error: lastError,
+  };
 }
 
-export async function readBarcodeFromImage(base64Image: string, requestId?: string): Promise<string> {
-  const reqId = requestId || `bc_srv_${Date.now()}`;
-  try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error('GEMINI_API_KEY bulunamadı.');
-    }
-
-    const client = new GoogleGenAI({ apiKey });
-    const base64Data = base64Image.replace(/^data:image\/\w+;base64,/, '');
-    const prompt =
-      'Bu fotoğraftaki barkod numarasını oku. Sadece JSON formatında {"barkod": "okunan rakamlar veya boş string"} döndür. Başka hiçbir metin yazma.';
-
-    const response = await client.models.generateContent({
-      model: "gemini-3.8-flash",
-      contents: [
-        prompt,
-        {
-          inlineData: {
-            data: base64Data,
-            mimeType: "image/jpeg",
-          },
-        },
-      ],
-    });
-
-    const resAny = response as { text?: string | (() => string) };
-    const responseText = typeof resAny?.text === 'function' ? resAny.text() : resAny?.text;
-    if (!responseText) return '';
-
-    const cleanedText = responseText.replace(/```json/gi, '').replace(/```/g, '').trim();
-    const parsed = JSON.parse(cleanedText);
-    return typeof parsed?.barkod === 'string' ? parsed.barkod.replace(/\s+/g, '').trim() : '';
-  } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : 'Barkod okunamadı.';
-    console.error(`[RequestID: ${reqId}] Barkod OCR Hatası:`, msg);
-    throw new Error(msg);
+export async function readBarcodeFromImage(
+  base64Image: string,
+  requestId?: string
+): Promise<{ success: boolean; barkod: string; error?: string }> {
+  const reqId = requestId || `bc_${Date.now()}`;
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return { success: false, barkod: "", error: "GEMINI_API_KEY tanımlı değil." };
   }
+
+  const client = new GoogleGenAI({ apiKey });
+  const base64Data = base64Image.replace(/^data:image\/\w+;base64,/, "");
+  const prompt =
+    'Bu fotoğraftaki barkod numarasını oku. Barkod yoksa boş string dön. Sadece JSON dön: {"barkod": ""}';
+
+  for (const model of VISION_MODELS) {
+    try {
+      const response = await client.models.generateContent({
+        model,
+        contents: [
+          prompt,
+          { inlineData: { data: base64Data, mimeType: "image/jpeg" } },
+        ],
+      });
+      const resAny = response as { text?: string | (() => string) };
+      const responseText = typeof resAny?.text === "function" ? resAny.text() : resAny?.text;
+      if (!responseText) continue;
+      const parsed = extractJsonObject(responseText);
+      const code =
+        typeof parsed?.barkod === "string" ? parsed.barkod.replace(/\s+/g, "").trim() : "";
+      console.log(`[RequestID: ${reqId}] Barkod Vision OCR (${model}): ${code || "(boş)"}`);
+      return { success: true, barkod: code };
+    } catch {
+      // Try next model
+    }
+  }
+
+  return { success: false, barkod: "", error: "Barkod okunamadı." };
 }

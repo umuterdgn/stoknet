@@ -65,6 +65,8 @@ import {
   parsePrice,
 } from "@/lib/barcode-utils";
 import { scanBarcodeLocally, scanLabelLocally } from "@/lib/local-ocr";
+import { processImage, readBarcodeFromImage } from "@/actions/process-image";
+import { useAppPreferences } from "@/lib/theme-lang";
 import {
   checkSheetsConfig,
   saveRecordToSheets,
@@ -81,16 +83,17 @@ import { CustomerLoginScreen } from "@/components/CustomerLoginScreen";
 type ActiveTab = "giris" | "kayitlar" | "sistem";
 type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
 
-const STEP_META: Array<{ num: WizardStep; label: string }> = [
-  { num: 1, label: "Barkod" },
-  { num: 2, label: "Marka/Ad" },
-  { num: 3, label: "Stok" },
-  { num: 4, label: "Kategori" },
-  { num: 5, label: "Fiyat" },
-  { num: 6, label: "Kontrol" },
+const STEP_KEYS: Array<{ num: WizardStep; key: "step1Short" | "step2Short" | "step3Short" | "step4Short" | "step5Short" | "step6Short" }> = [
+  { num: 1, key: "step1Short" },
+  { num: 2, key: "step2Short" },
+  { num: 3, key: "step3Short" },
+  { num: 4, key: "step4Short" },
+  { num: 5, key: "step5Short" },
+  { num: 6, key: "step6Short" },
 ];
 
 export default function StokNetApp() {
+  const { t } = useAppPreferences();
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("giris");
   const [step, setStep] = useState<WizardStep>(1);
@@ -109,6 +112,7 @@ export default function StokNetApp() {
   const [isOcrLoading, setIsOcrLoading] = useState(false);
   const [ocrMessage, setOcrMessage] = useState<string | null>(null);
   const [ocrProgress, setOcrProgress] = useState<number>(0);
+  const [ocrPreviewImage, setOcrPreviewImage] = useState<string | null>(null);
   const [isSavingRecord, setIsSavingRecord] = useState(false);
   const [isSyncingSheets, setIsSyncingSheets] = useState(false);
   const [sheetsConfig, setSheetsConfig] = useState<SheetsConfigStatus | null>(null);
@@ -376,34 +380,62 @@ export default function StokNetApp() {
 
   const runBarcodeOcr = async (rawOrCompressed: string) => {
     setIsOcrLoading(true);
-    setOcrProgress(10);
-    setOcrMessage("Barkod cihaz içinde okunuyor...");
+    setOcrPreviewImage(rawOrCompressed);
+    setOcrProgress(20);
+    setOcrMessage(t("ocrPreparing"));
     try {
-      const code = await scanBarcodeLocally(rawOrCompressed, (pct, msg) => {
-        setOcrProgress(pct);
-        setOcrMessage(msg);
-      });
+      const compressed = await compressImage(rawOrCompressed, 800, 600, 0.72);
+      setOcrProgress(55);
+      setOcrMessage(t("ocrAnalyzing"));
+
+      let code = "";
+      // 1. Try fast Vision AI first (reads real 3D boxes cleanly)
+      try {
+        const aiRes = await Promise.race([
+          readBarcodeFromImage(compressed),
+          new Promise<{ success: boolean; barkod: string }>((resolve) =>
+            setTimeout(() => resolve({ success: false, barkod: "" }), 10000)
+          ),
+        ]);
+        if (aiRes.success && aiRes.barkod) {
+          code = aiRes.barkod;
+        }
+      } catch {
+        // Fall through to local barcode reader
+      }
+
+      // 2. Local fallback (native BarcodeDetector / Tesseract)
+      if (!code) {
+        setOcrProgress(75);
+        setOcrMessage(t("ocrFallback"));
+        code = await scanBarcodeLocally(compressed, (pct, msg) => {
+          setOcrProgress(Math.max(75, pct));
+          setOcrMessage(msg);
+        });
+      }
+
       if (code) {
-        logLocalOcrUsage(`Yerel Barkod OCR: ${code}`);
+        logLocalOcrUsage(`Barkod OCR: ${code}`);
         const matched = applyBarcodeMatchFromDb(code);
         if (!matched) {
           setDraft((prev) => ({ ...prev, barkod: code, barkodTipi: "okunan" }));
         }
         showToast(
           matched
-            ? `Barkod okundu (${code}) ve kayıtlı ürün bilgileri dolduruldu!`
-            : `Barkod okundu: ${code}`,
+            ? `${t("barcodeLabel")}: ${code} ✓`
+            : `${t("barcodeLabel")}: ${code}`,
           "success"
         );
       } else {
-        showToast("Görüntüde okunabilir barkod bulunamadı.", "error");
+        showToast(t("ocrNotReadable"), "error");
       }
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Barkod okunamadı.", "error");
+      showToast(err instanceof Error ? err.message : t("ocrNotReadable"), "error");
     } finally {
       setIsOcrLoading(false);
       setOcrMessage(null);
       setOcrProgress(0);
+      setOcrPreviewImage(null);
     }
   };
 
@@ -428,40 +460,91 @@ export default function StokNetApp() {
     }
   };
 
-  // STEP 2: 100% Free, Quota-Free, On-Device Local OCR (fills only missing fields!)
+  // STEP 2: Hybrid Smart Vision OCR (Fast Gemini Vision primary -> clean center-cropped local OCR fallback)
   const runProductLabelOcr = async (imageDataUrl: string) => {
     setIsOcrLoading(true);
-    setOcrProgress(8);
-    setOcrMessage("Etiket cihaz içinde okunuyor (ücretsiz & sınırsız)...");
+    setOcrPreviewImage(imageDataUrl);
+    setOcrProgress(15);
+    setOcrMessage(t("ocrPreparing"));
+
     try {
-      const [res, thumb] = await Promise.all([
-        scanLabelLocally(imageDataUrl, records, (pct, msg) => {
-          setOcrProgress(pct);
-          setOcrMessage(msg);
-        }),
+      const [ocrImg, thumb] = await Promise.all([
+        compressImage(imageDataUrl, 900, 675, 0.75),
         compressImage(imageDataUrl, 480, 360, 0.5),
       ]);
 
-      logLocalOcrUsage(`Yerel OCR: ${res.marka || ""} ${res.urunAdi || ""}`.trim() || "Tarama");
+      setOcrProgress(38);
+      setOcrMessage(t("ocrUploading"));
+
+      let marka = "";
+      let urunAdi = "";
+      let olcu = "";
+      let barkod = "";
+      let usedSource: "ai" | "local" | "none" = "none";
+
+      // 1. Primary: Fast Vision AI (ignores faces/backgrounds, reads real 3D boxes & labels accurately)
+      try {
+        setOcrProgress(55);
+        setOcrMessage(t("ocrAnalyzing"));
+        const aiRes = await Promise.race([
+          processImage(ocrImg),
+          new Promise<{ success: false; marka: string; urunAdi: string; olcu: string; barkod: string }>(
+            (resolve) =>
+              setTimeout(
+                () => resolve({ success: false, marka: "", urunAdi: "", olcu: "", barkod: "" }),
+                12000
+              )
+          ),
+        ]);
+
+        if (aiRes.success && (aiRes.marka || aiRes.urunAdi || aiRes.olcu || aiRes.barkod)) {
+          marka = aiRes.marka;
+          urunAdi = aiRes.urunAdi;
+          olcu = aiRes.olcu;
+          barkod = aiRes.barkod;
+          usedSource = "ai";
+        }
+      } catch {
+        // Fallback to local OCR below
+      }
+
+      // 2. Automatic Offline / Zero-Cost Fallback: Confidence-filtered center-cropped local OCR
+      if (usedSource === "none") {
+        setOcrProgress(75);
+        setOcrMessage(t("ocrFallback"));
+        const localRes = await scanLabelLocally(ocrImg, records, (pct) => {
+          setOcrProgress(Math.max(75, Math.min(96, pct)));
+        });
+        if (localRes.marka || localRes.urunAdi || localRes.olcu || localRes.barkod) {
+          marka = localRes.marka;
+          urunAdi = localRes.urunAdi;
+          olcu = localRes.olcu;
+          barkod = localRes.barkod;
+          usedSource = "local";
+        }
+      }
+
+      setOcrProgress(100);
+      logLocalOcrUsage(
+        `${usedSource === "ai" ? "Vision AI" : "Yerel OCR"}: ${marka} ${urunAdi}`.trim() || "Tarama"
+      );
 
       // Check if detected barcode matches an existing product in this company's DB
-      const matchedExisting = res.barkod
-        ? records.find((r) => r.barkod === res.barkod)
-        : undefined;
+      const matchedExisting = barkod ? records.find((r) => r.barkod === barkod) : undefined;
 
       // Only fill missing fields so user's manual entries are never overwritten
       setDraft((prev) => ({
         ...prev,
         marka:
           prev.marka.trim() ||
-          res.marka ||
+          marka ||
           (matchedExisting && matchedExisting.marka !== "Markasız" ? matchedExisting.marka : ""),
-        urunAdi: prev.urunAdi.trim() || res.urunAdi || matchedExisting?.urunAdi || "",
-        olcu: prev.olcu.trim() || res.olcu || matchedExisting?.olcu || "",
-        barkod: prev.barkod.trim() || res.barkod || "",
+        urunAdi: prev.urunAdi.trim() || urunAdi || matchedExisting?.urunAdi || "",
+        olcu: prev.olcu.trim() || olcu || matchedExisting?.olcu || "",
+        barkod: prev.barkod.trim() || barkod || "",
         barkodTipi: prev.barkod.trim()
           ? prev.barkodTipi
-          : res.barkod
+          : barkod
             ? "okunan"
             : prev.barkodTipi,
         kategori: prev.kategori.trim() || matchedExisting?.kategori || "",
@@ -469,17 +552,20 @@ export default function StokNetApp() {
         fotograf: prev.fotograf || thumb,
       }));
 
-      if (res.marka || res.urunAdi || res.olcu || res.barkod) {
-        showToast("Eksik alanlar yerel OCR ile otomatik dolduruldu!", "success");
+      if (usedSource === "ai") {
+        showToast(t("ocrDoneAi"), "success");
+      } else if (usedSource === "local") {
+        showToast(t("ocrDoneLocal"), "success");
       } else {
-        showToast("Fotoğraf eklendi, net metin okunamadı — elle düzenleyebilirsiniz.", "info");
+        showToast(t("ocrNotReadable"), "info");
       }
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Yerel OCR hatası oluştu.", "error");
+      showToast(err instanceof Error ? err.message : t("ocrNotReadable"), "error");
     } finally {
       setIsOcrLoading(false);
       setOcrMessage(null);
       setOcrProgress(0);
+      setOcrPreviewImage(null);
     }
   };
 
@@ -1032,7 +1118,8 @@ export default function StokNetApp() {
     );
   }
 
-  const currentStepLabel = STEP_META.find((m) => m.num === step)?.label || "Barkod";
+  const currentStepKey = STEP_KEYS.find((m) => m.num === step)?.key || "step1Short";
+  const currentStepLabel = t(currentStepKey);
   const displayRowNumber = draft.editingId ?? nextRowId;
 
   return (
@@ -1096,22 +1183,38 @@ export default function StokNetApp() {
         </div>
       )}
 
-      {/* OCR Loading Overlay (100% Free Local Web Worker OCR with live progress) */}
+      {/* OCR Loading Overlay (Captured photo preview + live stage + smooth progress bar) */}
       {isOcrLoading && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="bg-white rounded-2xl p-6 shadow-2xl border border-slate-200 flex flex-col items-center gap-3 max-w-xs w-full text-center">
-            <Loader2 className="w-9 h-9 text-[#1e4b75] animate-spin" />
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="bg-white rounded-2xl p-5 shadow-2xl border border-slate-200 flex flex-col items-center gap-3 max-w-xs w-full text-center">
+            {ocrPreviewImage && (
+              <div className="relative w-24 h-24 rounded-xl overflow-hidden border-2 border-[#1e4b75]/40 shadow-sm">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={ocrPreviewImage}
+                  alt="OCR Preview"
+                  className="w-full h-full object-cover opacity-80"
+                />
+                <div className="absolute inset-0 bg-slate-900/35 flex items-center justify-center">
+                  <Loader2 className="w-8 h-8 text-white animate-spin" />
+                </div>
+              </div>
+            )}
+            {!ocrPreviewImage && <Loader2 className="w-9 h-9 text-[#1e4b75] animate-spin" />}
             <div className="font-bold text-slate-900 text-sm">
-              {ocrMessage || "Etiket okunuyor..."}
+              {ocrMessage || t("ocrAnalyzing")}
             </div>
-            <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+            <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
               <div
-                className="h-full bg-[#1e4b75] transition-all duration-200"
-                style={{ width: `${Math.max(8, ocrProgress)}%` }}
+                className="h-full bg-[#1e4b75] transition-all duration-300"
+                style={{ width: `${Math.max(10, ocrProgress)}%` }}
               />
             </div>
-            <p className="text-[11px] text-slate-500">
-              Cihaz içi ücretsiz yerel OCR (sınırsız · kotasız · sunucu beklemez)
+            <div className="text-[11px] font-mono font-bold text-[#1e4b75]">
+              %{Math.max(10, ocrProgress)}
+            </div>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              {t("ocrProcessingDesc")}
             </p>
           </div>
         </div>
@@ -1149,11 +1252,11 @@ export default function StokNetApp() {
             {draft.editingId !== null ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#f5b800] text-slate-900 text-xs font-bold shadow-xs truncate">
                 <Pencil className="w-3 h-3 shrink-0" />
-                Düzenleniyor: #{draft.editingId}
+                {t("editing")}: #{draft.editingId}
               </span>
             ) : (
               <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/15 text-white/95 text-xs font-medium shrink-0">
-                Yeni satır
+                {t("newRow")}
               </span>
             )}
           </div>
@@ -1166,16 +1269,16 @@ export default function StokNetApp() {
               className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
             >
               <QrCode className="w-3.5 h-3.5" />
-              QR
+              {t("qr")}
             </button>
 
             <Link
               href="/super-admin"
-              title="Süper Admin Paneli"
+              title={t("superAdminPanel")}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-200 text-xs font-semibold active:scale-95 transition-all"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Admin</span>
+              <span className="hidden sm:inline">{t("admin")}</span>
             </Link>
           </div>
 
@@ -1183,7 +1286,7 @@ export default function StokNetApp() {
           <div className="flex items-center gap-1.5 text-xs text-white/90 font-medium shrink-0">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
             <span className="whitespace-nowrap">
-              Toplam {records.length} · Bugün {todayCount}
+              {t("total")} {records.length} · {t("today")} {todayCount}
             </span>
           </div>
         </div>
@@ -1224,8 +1327,8 @@ export default function StokNetApp() {
         {activeTab === "giris" && (
           <div className="flex flex-col pb-40">
             {/* 6-Step Progress Bar */}
-            <nav aria-label="Adımlar" className="grid grid-cols-6 gap-1 mb-3 bg-[#eff3f7] pt-1">
-              {STEP_META.map((s) => {
+            <nav aria-label="Steps" className="grid grid-cols-6 gap-1 mb-3 bg-[#eff3f7] pt-1">
+              {STEP_KEYS.map((s) => {
                 const isActive = step === s.num;
                 const isDone = step > s.num;
                 return (
@@ -1243,7 +1346,7 @@ export default function StokNetApp() {
                   >
                     <span className="text-xs leading-tight">{s.num}</span>
                     <span className="text-[11px] leading-tight truncate max-w-full">
-                      {s.label}
+                      {t(s.key)}
                     </span>
                   </button>
                 );
@@ -1253,7 +1356,7 @@ export default function StokNetApp() {
             {/* STEP 1: BARKOD */}
             {step === 1 && (
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
-                <h1 className="text-lg font-bold text-[#1e4b75]">1. Barkod</h1>
+                <h1 className="text-lg font-bold text-[#1e4b75]">{t("step1Title")}</h1>
 
                 <LiveCameraBox
                   ref={barcodeCamRef}
@@ -1262,11 +1365,11 @@ export default function StokNetApp() {
                   onBarcodeDetected={handleBarcodeDetected}
                 />
 
-                <p className="text-xs text-slate-500">Barkodu kameraya gösterin...</p>
+                <p className="text-xs text-slate-500">{t("step1Hint")}</p>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Barkod numarası
+                    {t("barcodeNumber")}
                   </label>
                   <div className="flex items-center gap-2">
                     <input
@@ -1279,13 +1382,13 @@ export default function StokNetApp() {
                           barkodTipi: "okunan",
                         }))
                       }
-                      placeholder="Okunan / elle girilen barkod"
+                      placeholder={t("barcodePlaceholder")}
                       className="flex-1 h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
                     />
                     <button
                       type="button"
                       onClick={() => barcodeCamRef.current?.flipCamera()}
-                      aria-label="Kamerayı çevir"
+                      aria-label="Flip camera"
                       className="w-12 h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-[#1e4b75] active:scale-95 transition-all cursor-pointer shrink-0"
                     >
                       <RefreshCw className="w-5 h-5" />
@@ -1299,7 +1402,7 @@ export default function StokNetApp() {
                   className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                 >
                   <Camera className="w-4 h-4 text-[#1e4b75]" />
-                  Kamerayla Fotoğraf Çek
+                  {t("captureWithCamera")}
                 </button>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -1309,7 +1412,7 @@ export default function StokNetApp() {
                     className="h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
                   >
                     <ImageIcon className="w-4 h-4 text-emerald-600" />
-                    Galeriden Seç
+                    {t("pickFromGallery")}
                   </button>
 
                   <button
@@ -1318,7 +1421,7 @@ export default function StokNetApp() {
                     className="h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
                   >
                     <Tag className="w-4 h-4 text-amber-500" />
-                    Barkod Yok → Üret
+                    {t("noBarcodeGenerate")}
                   </button>
                 </div>
 
@@ -1333,7 +1436,7 @@ export default function StokNetApp() {
                   className="w-full h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                 >
                   <Check className="w-4 h-4 stroke-[2.5]" />
-                  BARKOD olarak etiketle
+                  {t("labelAsBarcode")}
                 </button>
               </div>
             )}
@@ -1343,21 +1446,21 @@ export default function StokNetApp() {
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h1 className="text-lg font-bold text-[#1e4b75]">2. Marka & Ürün Adı</h1>
+                    <h1 className="text-lg font-bold text-[#1e4b75]">{t("step2Title")}</h1>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Barkod:{" "}
+                      {t("barcodeLabel")}:{" "}
                       {draft.barkod ? (
                         <span className="font-mono font-semibold text-slate-700">
                           {draft.barkod}
                           {draft.barkodTipi === "sistem" ? " (sistem)" : ""}
                         </span>
                       ) : (
-                        "— (sistem atayacak)"
+                        t("systemWillAssign")
                       )}
                     </p>
                   </div>
                   <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
-                    Ücretsiz · Kotasız OCR
+                    {t("ocrBadge")}
                   </span>
                 </div>
 
@@ -1367,69 +1470,71 @@ export default function StokNetApp() {
                   active={activeTab === "giris" && step === 2}
                 />
 
-                <p className="text-xs text-slate-500">
-                  Ürünün ismini / etiketini kadraja alıp &apos;Fotoğraf Çek&apos;e basın...
-                </p>
+                <p className="text-xs text-slate-500">{t("step2Hint")}</p>
 
                 <button
                   type="button"
                   onClick={handleOcrLiveCapture}
-                  className="w-full h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                  disabled={isOcrLoading}
+                  className="w-full h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
                 >
-                  <Camera className="w-4 h-4" />
-                  Fotoğraf Çek & Yazıları Oku (OCR)
+                  {isOcrLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
+                  {isOcrLoading ? ocrMessage || t("ocrAnalyzing") : t("captureAndReadOcr")}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => ocrCameraFileRef.current?.click()}
-                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                  disabled={isOcrLoading}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
                 >
                   <Smartphone className="w-4 h-4 text-[#1e4b75]" />
-                  Kamera Uygulaması (HD)
+                  {t("hdCameraApp")}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => ocrGalleryFileRef.current?.click()}
-                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                  disabled={isOcrLoading}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
                 >
                   <ImageIcon className="w-4 h-4 text-emerald-600" />
-                  Galeriden Seç
+                  {t("pickFromGallery")}
                 </button>
 
                 <div className="rounded-xl bg-[#f1f5f9] px-3 py-2.5 text-xs text-slate-600 leading-relaxed">
-                  Bilgiler doğruysa <strong>İleri</strong>, yanlışsa düzeltin veya etiketi tekrar
-                  çekin.
+                  {t("step2InfoBanner")}
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Marka</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    {t("brand")}
+                  </label>
                   <input
                     type="text"
                     value={draft.marka}
                     onChange={(e) => setDraft((prev) => ({ ...prev, marka: e.target.value }))}
-                    placeholder="Örn: Bosch, Novifan, Minisan..."
+                    placeholder={t("brandPlaceholder")}
                     className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Ürün adı
+                    {t("productName")}
                   </label>
                   <textarea
                     rows={2}
                     value={draft.urunAdi}
                     onChange={(e) => setDraft((prev) => ({ ...prev, urunAdi: e.target.value }))}
-                    placeholder="Örn: 400 mm monofaze aspiratör"
+                    placeholder={t("productNamePlaceholder")}
                     className="w-full p-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15 resize-y"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Ölçü / Ebat / Miktar
+                    {t("sizeSpec")}
                   </label>
                   <input
                     type="text"
@@ -1861,7 +1966,7 @@ export default function StokNetApp() {
               className="h-12 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer disabled:opacity-40"
             >
               <ChevronLeft className="w-4 h-4" />
-              Geri
+              {t("back")}
             </button>
 
             {step < 6 ? (
@@ -1871,7 +1976,7 @@ export default function StokNetApp() {
                   onClick={goNextStep}
                   className="h-12 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
                 >
-                  Geç
+                  {t("skip")}
                   <FastForward className="w-4 h-4" />
                 </button>
 
@@ -1880,7 +1985,7 @@ export default function StokNetApp() {
                   onClick={goNextStep}
                   className="flex-1 h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer shadow-xs"
                 >
-                  İleri
+                  {t("next")}
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </>
@@ -1896,7 +2001,7 @@ export default function StokNetApp() {
                 ) : (
                   <Check className="w-5 h-5 stroke-[2.5]" />
                 )}
-                KAYDET
+                {t("save")}
               </button>
             )}
           </div>
@@ -1916,7 +2021,7 @@ export default function StokNetApp() {
             }`}
           >
             <Camera className="w-5 h-5" />
-            <span>Giriş</span>
+            <span>{t("tabEntry")}</span>
           </button>
 
           <button
@@ -1929,7 +2034,7 @@ export default function StokNetApp() {
             }`}
           >
             <ClipboardList className="w-5 h-5" />
-            <span>Kayıtlar</span>
+            <span>{t("tabRecords")}</span>
           </button>
 
           <button
@@ -1942,7 +2047,7 @@ export default function StokNetApp() {
             }`}
           >
             <Settings className="w-5 h-5" />
-            <span>Sistem</span>
+            <span>{t("tabSystem")}</span>
           </button>
         </div>
       </footer>

@@ -4,6 +4,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { Download, Upload, Tag, Pencil, Trash2, Search } from "lucide-react";
 import type { ProductRecord } from "@/types/inventory";
 import { formatPrice } from "@/lib/barcode-utils";
+import { useAppPreferences } from "@/lib/theme-lang";
 
 interface RecordsTabProps {
   records: ProductRecord[];
@@ -22,6 +23,7 @@ export function RecordsTab({
   onEditRecord,
   onDeleteRecord,
 }: RecordsTabProps) {
+  const { t } = useAppPreferences();
   const [query, setQuery] = useState("");
   const excelInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -59,7 +61,7 @@ export function RecordsTab({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Barkod, marka, ürün..."
+            placeholder={t("searchPlaceholder")}
             className="w-full h-11 pl-9 pr-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
           />
         </div>
@@ -71,7 +73,7 @@ export function RecordsTab({
             className="h-10 px-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5 text-[#1e4b75]" />
-            Excel Yükle
+            {t("uploadExcel")}
           </button>
 
           <button
@@ -80,7 +82,7 @@ export function RecordsTab({
             className="h-10 px-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 text-emerald-700" />
-            Excel İndir
+            {t("downloadExcel")}
           </button>
 
           <button
@@ -90,7 +92,7 @@ export function RecordsTab({
             className="h-10 px-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer disabled:opacity-45"
           >
             <Tag className="w-3.5 h-3.5 text-amber-500" />
-            Etiket PDF
+            {t("labelPdf")}
           </button>
         </div>
       </div>
@@ -99,9 +101,7 @@ export function RecordsTab({
       {filtered.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200/90 p-8 text-center">
           <p className="text-slate-600 font-medium text-sm">
-            {records.length === 0
-              ? "Henüz kayıtlı ürün yok. Giriş sekmesinden ilk ürününüzü ekleyin."
-              : "Aramanızla eşleşen kayıt bulunamadı."}
+            {records.length === 0 ? t("noRecordsYet") : t("noMatchingRecords")}
           </p>
         </div>
       ) : (
@@ -143,16 +143,20 @@ export function RecordsTab({
                 {/* Stock, Category & Price Metadata */}
                 <div className="text-xs text-slate-500 mt-1 leading-relaxed">
                   <span>
-                    Stok: <strong className="text-slate-700">{item.stok}</strong>
+                    {t("stock")}: <strong className="text-slate-700">{item.stok}</strong>
                   </span>
                   {" · "}
                   <span>
                     {item.kategori || "-"} / {item.urunGrubu || "-"}
                   </span>
                   {" · "}
-                  <span>Alış {formatPrice(item.alisFiyati)}</span>
+                  <span>
+                    {t("buy")} {formatPrice(item.alisFiyati)}
+                  </span>
                   {" · "}
-                  <span>Satış {formatPrice(item.satisFiyati)}</span>
+                  <span>
+                    {t("sell")} {formatPrice(item.satisFiyati)}
+                  </span>
                 </div>
 
                 {/* User & Timestamp */}
@@ -170,7 +174,7 @@ export function RecordsTab({
                 className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
               >
                 <Tag className="w-3.5 h-3.5 text-amber-500" />
-                Etiket
+                {t("label")}
               </button>
 
               <button
@@ -179,7 +183,7 @@ export function RecordsTab({
                 className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5 text-amber-500" />
-                Düzenle
+                {t("edit")}
               </button>
 
               <button
@@ -188,7 +192,7 @@ export function RecordsTab({
                 className="h-9 px-3 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-semibold inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                Sil
+                {t("delete")}
               </button>
             </div>
           </div>

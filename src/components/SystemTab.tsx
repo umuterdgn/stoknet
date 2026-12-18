@@ -14,6 +14,10 @@ import {
   Check,
   Upload,
   LogOut,
+  Sun,
+  Moon,
+  Monitor,
+  Globe,
 } from "lucide-react";
 import type {
   AuditLogItem,
@@ -24,6 +28,7 @@ import type {
 } from "@/types/inventory";
 import type { SheetsConfigStatus } from "@/actions/save-to-sheets";
 import { QrCodeBlock } from "@/components/QrCodeModal";
+import { useAppPreferences } from "@/lib/theme-lang";
 
 interface SystemTabProps {
   tenantName: string;
@@ -82,6 +87,7 @@ export function SystemTab({
   onAddGroup,
   onRenameGroup,
 }: SystemTabProps) {
+  const { t, themePref, setThemePref, langPref, setLangPref } = useAppPreferences();
   const [prefixInput, setPrefixInput] = useState(settings.barkodOneki);
   const [sheetIdInput, setSheetIdInput] = useState(settings.googleSheetId);
   const [sheetNameInput, setSheetNameInput] = useState(settings.googleSheetSayfa);
@@ -158,22 +164,90 @@ export function SystemTab({
           className="h-9 px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5" />
-          Çıkış Yap
+          {t("logout")}
         </button>
+      </section>
+
+      {/* Görünüm & Dil (Tema: Sistem / Açık / Koyu · Dil: Otomatik / TR / EN) */}
+      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
+        <h2 className="text-[15px] font-bold text-slate-900">{t("appearanceAndLang")}</h2>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-semibold text-slate-600">{t("theme")}</label>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: "system" as const, icon: Monitor, label: t("themeSystem") },
+                { id: "light" as const, icon: Sun, label: t("themeLight") },
+                { id: "dark" as const, icon: Moon, label: t("themeDark") },
+              ] as const
+            ).map((opt) => {
+              const Icon = opt.icon;
+              const active = themePref === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setThemePref(opt.id)}
+                  className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    active
+                      ? "bg-[#1e4b75] border-[#1e4b75] text-white"
+                      : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+            <Globe className="w-3.5 h-3.5 text-[#1e4b75]" />
+            {t("language")}
+          </label>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: "auto" as const, label: t("langAuto") },
+                { id: "tr" as const, label: "Türkçe" },
+                { id: "en" as const, label: "English" },
+              ] as const
+            ).map((opt) => {
+              const active = langPref === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLangPref(opt.id)}
+                  className={`h-10 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                    active
+                      ? "bg-[#1e4b75] border-[#1e4b75] text-white"
+                      : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
       {/* Card 1: Bağlantı & QR Kod + Veriler */}
       <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-4">
         <div>
-          <h2 className="text-[15px] font-bold text-slate-900 mb-3">Bağlantı & QR Kod</h2>
+          <h2 className="text-[15px] font-bold text-slate-900 mb-3">{t("connectionAndQr")}</h2>
           <QrCodeBlock url={appUrl} />
         </div>
 
         <div className="border-t border-slate-100 pt-3.5 flex flex-col gap-2">
-          <h3 className="text-[15px] font-bold text-slate-900">Veriler</h3>
+          <h3 className="text-[15px] font-bold text-slate-900">{t("dataSection")}</h3>
           <p className="text-sm text-slate-700">
-            Toplam kayıt: <strong>{totalCount}</strong> · Bugün: <strong>{todayCount}</strong> ·
-            Taslak: <strong>{hasDraft ? 1 : 0}</strong>
+            {t("total")}: <strong>{totalCount}</strong> · {t("today")}: <strong>{todayCount}</strong> ·{" "}
+            {t("draft")}: <strong>{hasDraft ? 1 : 0}</strong>
           </p>
 
           {/* Excel status (Import + Export) */}

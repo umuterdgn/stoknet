@@ -60,17 +60,23 @@ async function getOcrWorker() {
 }
 
 /**
- * Preprocesses an image on an offscreen canvas (optimal width + grayscale + contrast boost)
- * to maximize local OCR accuracy and speed.
+ * Preprocesses an image on an offscreen canvas:
+ * Crops to the inner 76% frame (ignoring background/hands/faces) + grayscale + contrast boost.
  */
 function preprocessForOcr(imageSrc: string): Promise<string> {
   return new Promise((resolve) => {
     const img = new window.Image();
     img.onload = () => {
+      // Crop center 76% region matching the yellow dashed guide frame
+      const sx = Math.round(img.width * 0.12);
+      const sy = Math.round(img.height * 0.12);
+      const sw = Math.round(img.width * 0.76);
+      const sh = Math.round(img.height * 0.76);
+
       const MAX_W = 1000;
       const MAX_H = 1000;
-      let width = img.width;
-      let height = img.height;
+      let width = sw;
+      let height = sh;
 
       if (width > MAX_W || height > MAX_H) {
         const scale = Math.min(MAX_W / width, MAX_H / height);
@@ -87,9 +93,9 @@ function preprocessForOcr(imageSrc: string): Promise<string> {
         return;
       }
 
-      ctx.filter = "grayscale(100%) contrast(140%) brightness(106%)";
-      ctx.drawImage(img, 0, 0, width, height);
-      resolve(canvas.toDataURL("image/jpeg", 0.85));
+      ctx.filter = "grayscale(100%) contrast(145%) brightness(105%)";
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, width, height);
+      resolve(canvas.toDataURL("image/jpeg", 0.88));
     };
     img.onerror = () => resolve(imageSrc);
     img.src = imageSrc;
@@ -251,8 +257,12 @@ export async function scanLabelLocally(
     const prepared = await preprocessForOcr(imageSrc);
     const worker = await getOcrWorker();
     const { data } = await worker.recognize(prepared);
-    const rawText = data?.text || "";
+    const confidence = typeof data?.confidence === "number" ? data.confidence : 0;
+    const rawText = confidence >= 55 ? data?.text || "" : "";
     onProgress?.(100, "Tamamlandı!");
+    if (!rawText.trim()) {
+      return { marka: "", urunAdi: "", olcu: "", barkod: "", rawText: "" };
+    }
     return parseHardwareLabel(rawText, existingRecords);
   } finally {
     progressListener = null;

@@ -1,16 +1,88 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --background: #eff3f7;
   --foreground: #0f172a;
 }
 
+.dark {
+  --background: #0b1120;
+  --foreground: #f1f5f9;
+}
+
 body {
-  background: #eff3f7;
-  color: #0f172a;
+  background: var(--background);
+  color: var(--foreground);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+/* Automatic clean dark-mode surface mapping across all cards, inputs & borders */
+.dark .bg-\[\#eff3f7\],
+.dark .bg-\[\#eff3f7\]\/95 {
+  background-color: #0b1120 !important;
+}
+.dark .bg-white,
+.dark .bg-white\/90,
+.dark .bg-white\/95 {
+  background-color: #131c2e !important;
+}
+.dark .bg-slate-50,
+.dark .bg-\[\#f1f5f9\],
+.dark .bg-slate-100 {
+  background-color: #1a263d !important;
+}
+.dark .bg-\[\#eef5fc\],
+.dark .bg-\[\#e8f0f8\],
+.dark .bg-\[\#eef2ff\] {
+  background-color: #1b2e4b !important;
+}
+.dark .bg-\[\#fef7e0\] {
+  background-color: #2d2410 !important;
+}
+.dark .border-slate-100,
+.dark .border-slate-200,
+.dark .border-slate-200\/90,
+.dark .border-slate-200\/80,
+.dark .border-slate-200\/70,
+.dark .border-slate-300 {
+  border-color: #25344f !important;
+}
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+.dark .divide-slate-200\/70 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #22304a !important;
+}
+.dark .text-slate-900,
+.dark .text-slate-800 {
+  color: #f1f5f9 !important;
+}
+.dark .text-slate-700 {
+  color: #cbd5e1 !important;
+}
+.dark .text-slate-600,
+.dark .text-slate-500 {
+  color: #94a3b8 !important;
+}
+.dark .text-\[\#1e4b75\] {
+  color: #7cc4fa !important;
+}
+.dark .hover\:bg-slate-50:hover,
+.dark .hover\:bg-slate-100:hover {
+  background-color: #1f2e47 !important;
+}
+.dark input,
+.dark textarea,
+.dark select {
+  background-color: #0f172a !important;
+  color: #f1f5f9 !important;
+  border-color: #2c3e5e !important;
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #64748b !important;
 }
 
 /* Remove number input spinners */
@@ -35,6 +107,7 @@ input[type="number"] {
 @media print {
   body {
     background: #ffffff !important;
+    color: #000000 !important;
   }
   .no-print {
     display: none !important;
