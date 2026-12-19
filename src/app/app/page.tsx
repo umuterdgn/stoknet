@@ -1,0 +1,2056 @@
+"use client";
+
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import Link from "next/link";
+import {
+  Camera,
+  ClipboardList,
+  Settings,
+  Smartphone,
+  QrCode,
+  RefreshCw,
+  Image as ImageIcon,
+  Tag,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  FastForward,
+  Pencil,
+  Plus,
+  Minus,
+  Loader2,
+  User,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  ShieldCheck,
+  Building2,
+  Megaphone,
+  Lock,
+  Wrench,
+  LogOut,
+} from "lucide-react";
+
+import {
+  DEFAULT_USERS,
+  EMPTY_DRAFT,
+  type AuditLogItem,
+  type CategoryItem,
+  type ProductRecord,
+  type SystemSettings,
+  type UserItem,
+  type UserRole,
+  type WizardDraft,
+} from "@/types/inventory";
+import type { SaasDatabase, Tenant } from "@/types/saas";
+import {
+  SAAS_DB_KEY,
+  clearCustomerSession,
+  getTenantDbKey,
+  loadCustomerSession,
+  loadSaasDb,
+  makeGlobalLog,
+  saveCustomerSession,
+  saveSaasDb,
+} from "@/lib/saas-store";
+import {
+  compressImage,
+  exportToExcel,
+  formatDateTime,
+  formatPrice,
+  formatTime,
+  generateEAN13,
+  getTodayPrefix,
+  importFromExcel,
+  parsePrice,
+} from "@/lib/barcode-utils";
+import { scanBarcodeLocally, scanLabelLocally } from "@/lib/local-ocr";
+import { processImage, readBarcodeFromImage } from "@/actions/process-image";
+import { useAppPreferences } from "@/lib/theme-lang";
+import {
+  checkSheetsConfig,
+  saveRecordToSheets,
+  syncAllToSheets,
+  type SheetsConfigStatus,
+} from "@/actions/save-to-sheets";
+import { LiveCameraBox, type LiveCameraHandle } from "@/components/LiveCameraBox";
+import { RecordsTab } from "@/components/RecordsTab";
+import { SystemTab } from "@/components/SystemTab";
+import { QrCodeModal } from "@/components/QrCodeModal";
+import { LabelPrintModal } from "@/components/LabelPrintModal";
+import { CustomerLoginScreen } from "@/components/CustomerLoginScreen";
+
+type ActiveTab = "giris" | "kayitlar" | "sistem";
+type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
+
+const STEP_KEYS: Array<{ num: WizardStep; key: "step1Short" | "step2Short" | "step3Short" | "step4Short" | "step5Short" | "step6Short" }> = [
+  { num: 1, key: "step1Short" },
+  { num: 2, key: "step2Short" },
+  { num: 3, key: "step3Short" },
+  { num: 4, key: "step4Short" },
+  { num: 5, key: "step5Short" },
+  { num: 6, key: "step6Short" },
+];
+
+export default function StokNetApp() {
+  const { t } = useAppPreferences();
+  const [mounted, setMounted] = useState(false);
+  const [activeTab, setActiveTab] = useState<ActiveTab>("giris");
+  const [step, setStep] = useState<WizardStep>(1);
+
+  // Multi-Tenant SaaS Database & Auth Session state
+  const [db, setDb] = useState<SaasDatabase | null>(null);
+  const [activeTenantId, setActiveTenantId] = useState<string>("");
+  const [activeUserId, setActiveUserId] = useState<string>("");
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [urlTenantSlug, setUrlTenantSlug] = useState("");
+
+  // Wizard draft
+  const [draft, setDraft] = useState<WizardDraft>(EMPTY_DRAFT);
+
+  // UI & async states
+  const [isOcrLoading, setIsOcrLoading] = useState(false);
+  const [ocrMessage, setOcrMessage] = useState<string | null>(null);
+  const [ocrProgress, setOcrProgress] = useState<number>(0);
+  const [ocrPreviewImage, setOcrPreviewImage] = useState<string | null>(null);
+  const [isSavingRecord, setIsSavingRecord] = useState(false);
+  const [isSyncingSheets, setIsSyncingSheets] = useState(false);
+  const [sheetsConfig, setSheetsConfig] = useState<SheetsConfigStatus | null>(null);
+  const [toast, setToast] = useState<{ text: string; type: "success" | "error" | "info" } | null>(
+    null
+  );
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [printRecords, setPrintRecords] = useState<ProductRecord[]>([]);
+  const [appOrigin, setAppOrigin] = useState("http://localhost:3000");
+
+  // Camera & file input refs
+  const barcodeCamRef = useRef<LiveCameraHandle | null>(null);
+  const ocrCamRef = useRef<LiveCameraHandle | null>(null);
+  const barcodeFileRef = useRef<HTMLInputElement | null>(null);
+  const ocrCameraFileRef = useRef<HTMLInputElement | null>(null);
+  const ocrGalleryFileRef = useRef<HTMLInputElement | null>(null);
+  const productPhotoCamRef = useRef<HTMLInputElement | null>(null);
+  const productPhotoGalleryRef = useRef<HTMLInputElement | null>(null);
+
+  const showToast = useCallback(
+    (text: string, type: "success" | "error" | "info" = "success") => {
+      setToast({ text, type });
+      setTimeout(() => {
+        setToast((prev) => (prev?.text === text ? null : prev));
+      }, 3400);
+    },
+    []
+  );
+
+  // Hydrate SaaS DB & check Customer Login Session on mount
+  useEffect(() => {
+    const loaded = loadSaasDb();
+    setDb(loaded);
+
+    let slugParam = "";
+    if (typeof window !== "undefined") {
+      setAppOrigin(window.location.origin);
+      const params = new URLSearchParams(window.location.search);
+      slugParam = params.get("tenant") || "";
+      setUrlTenantSlug(slugParam);
+    }
+
+    const session = loadCustomerSession();
+    if (session) {
+      const matchedTenant = loaded.tenants.find((t) => t.id === session.tenantId);
+      const matchedUser = matchedTenant?.users.find(
+        (u) => u.id === session.userId && u.aktif
+      );
+      const slugMatches =
+        !slugParam ||
+        matchedTenant?.slug === slugParam ||
+        matchedTenant?.id === slugParam;
+
+      if (matchedTenant && matchedUser && slugMatches) {
+        setActiveTenantId(matchedTenant.id);
+        setActiveUserId(matchedUser.id);
+        setIsLoggedIn(true);
+      } else if (slugParam) {
+        // URL points to a different tenant -> require login for that tenant
+        setIsLoggedIn(false);
+      }
+    }
+
+    setMounted(true);
+
+    checkSheetsConfig()
+      .then((cfg) => setSheetsConfig(cfg))
+      .catch(() => {});
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SAAS_DB_KEY || (e.key && e.key.startsWith("stoknet_tenant_db_"))) {
+        setDb(loadSaasDb());
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  const activeTenant: Tenant | null = useMemo(() => {
+    if (!db || db.tenants.length === 0) return null;
+    return db.tenants.find((t) => t.id === activeTenantId) || db.tenants[0];
+  }, [db, activeTenantId]);
+
+  const activeUser: UserItem = useMemo(() => {
+    if (!activeTenant) return DEFAULT_USERS[0];
+    return (
+      activeTenant.users.find((u) => u.id === activeUserId && u.aktif) ||
+      activeTenant.users.find((u) => u.aktif) ||
+      activeTenant.users[0] ||
+      DEFAULT_USERS[0]
+    );
+  }, [activeTenant, activeUserId]);
+
+  const mutateTenant = useCallback(
+    (
+      updater: (tenant: Tenant) => Tenant,
+      globalLog?: { islem: string; detay: string; hedefId?: number }
+    ) => {
+      setDb((prev) => {
+        if (!prev || !activeTenant) return prev;
+        const updatedTenants = prev.tenants.map((t) =>
+          t.id === activeTenant.id ? updater(t) : t
+        );
+        const nextDb: SaasDatabase = {
+          ...prev,
+          tenants: updatedTenants,
+          globalAuditLogs: globalLog
+            ? [
+                makeGlobalLog(
+                  activeTenant.id,
+                  activeTenant.ad,
+                  activeUser.ad,
+                  globalLog.islem,
+                  globalLog.detay,
+                  globalLog.hedefId
+                ),
+                ...prev.globalAuditLogs,
+              ].slice(0, 250)
+            : prev.globalAuditLogs,
+        };
+        saveSaasDb(nextDb);
+        return nextDb;
+      });
+    },
+    [activeTenant, activeUser.ad]
+  );
+
+  const records = useMemo(() => activeTenant?.records || [], [activeTenant]);
+  const categories = useMemo(() => activeTenant?.categories || [], [activeTenant]);
+  const users = useMemo(() => activeTenant?.users || DEFAULT_USERS, [activeTenant]);
+  const settings = activeTenant?.settings;
+  const auditLogs = useMemo(() => activeTenant?.auditLogs || [], [activeTenant]);
+
+  const nextRowId = useMemo(
+    () => (records.length > 0 ? Math.max(...records.map((r) => r.id)) + 1 : 1),
+    [records]
+  );
+
+  const todayCount = useMemo(() => {
+    const today = getTodayPrefix();
+    return records.filter((r) => r.olusturmaTarihi.startsWith(today)).length;
+  }, [records]);
+
+  const hasDraft = useMemo(
+    () =>
+      Boolean(
+        draft.barkod ||
+          draft.marka ||
+          draft.urunAdi ||
+          draft.olcu ||
+          draft.kategori ||
+          draft.alisFiyati ||
+          draft.satisFiyati ||
+          draft.fotograf
+      ),
+    [draft]
+  );
+
+  const tenantQrUrl = activeTenant
+    ? `${appOrigin}/app?tenant=${encodeURIComponent(activeTenant.slug)}`
+    : `${appOrigin}/app`;
+
+  const appendTenantLog = useCallback(
+    (
+      tenant: Tenant,
+      islem: AuditLogItem["islem"],
+      detay: string,
+      hedefId?: number
+    ): AuditLogItem[] => {
+      const now = new Date();
+      const entry: AuditLogItem = {
+        id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kullanici: activeUser.ad,
+        islem,
+        hedefId,
+        detay,
+        saat: formatTime(now),
+        tarih: formatDateTime(now),
+      };
+      return [entry, ...tenant.auditLogs].slice(0, 100);
+    },
+    [activeUser.ad]
+  );
+
+  const readAndCompressFile = async (file: File): Promise<string> => {
+    const raw = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(new Error("Dosya okunamadı"));
+      reader.readAsDataURL(file);
+    });
+    return compressImage(raw, 640, 480, 0.55);
+  };
+
+  // Local OCR is 100% free & unlimited (runs in browser Web Worker; zero API cost / zero quota)
+  const logLocalOcrUsage = (detail: string) => {
+    mutateTenant(
+      (t) => ({ ...t, aylikOcrKullanim: t.aylikOcrKullanim + 1 }),
+      { islem: "yerel_ocr", detay: detail }
+    );
+  };
+
+  // Auto-fill missing fields if scanned barcode matches an existing product in this company's DB
+  const applyBarcodeMatchFromDb = useCallback(
+    (code: string) => {
+      const existing = records.find((r) => r.barkod === code);
+      if (!existing) return false;
+      setDraft((prev) => ({
+        ...prev,
+        barkod: code,
+        barkodTipi: "okunan",
+        marka: prev.marka.trim() ? prev.marka : existing.marka === "Markasız" ? "" : existing.marka,
+        urunAdi: prev.urunAdi.trim() ? prev.urunAdi : existing.urunAdi,
+        olcu: prev.olcu.trim() ? prev.olcu : existing.olcu,
+        kategori: prev.kategori.trim() ? prev.kategori : existing.kategori,
+        urunGrubu: prev.urunGrubu.trim() ? prev.urunGrubu : existing.urunGrubu,
+        alisFiyati:
+          prev.alisFiyati.trim() || existing.alisFiyati === null
+            ? prev.alisFiyati
+            : String(existing.alisFiyati),
+        satisFiyati:
+          prev.satisFiyati.trim() || existing.satisFiyati === null
+            ? prev.satisFiyati
+            : String(existing.satisFiyati),
+      }));
+      return true;
+    },
+    [records]
+  );
+
+  // STEP 1: Barcode handlers
+  const handleBarcodeDetected = useCallback(
+    (code: string) => {
+      const matched = applyBarcodeMatchFromDb(code);
+      if (!matched) {
+        setDraft((prev) => ({ ...prev, barkod: code, barkodTipi: "okunan" }));
+      }
+      showToast(
+        matched
+          ? `Barkod okundu (${code}) ve kayıtlı ürün bilgileri dolduruldu!`
+          : `Barkod okundu: ${code}`,
+        "success"
+      );
+    },
+    [applyBarcodeMatchFromDb, showToast]
+  );
+
+  const handleGenerateSystemBarcode = () => {
+    const seq = draft.editingId || nextRowId;
+    const generated = generateEAN13(settings?.barkodOneki || "290", seq + 300);
+    setDraft((prev) => ({
+      ...prev,
+      barkod: generated,
+      barkodTipi: "sistem",
+    }));
+    mutateTenant(
+      (t) => ({
+        ...t,
+        auditLogs: appendTenantLog(t, "barkod_uret", generated, draft.editingId || nextRowId),
+      }),
+      { islem: "barkod_uret", detay: generated, hedefId: draft.editingId || nextRowId }
+    );
+    showToast(`Sistem barkodu üretildi: ${generated}`, "info");
+  };
+
+  const runBarcodeOcr = async (rawOrCompressed: string) => {
+    setIsOcrLoading(true);
+    setOcrPreviewImage(rawOrCompressed);
+    setOcrProgress(20);
+    setOcrMessage(t("ocrPreparing"));
+    try {
+      const compressed = await compressImage(rawOrCompressed, 800, 600, 0.72);
+      setOcrProgress(55);
+      setOcrMessage(t("ocrAnalyzing"));
+
+      let code = "";
+      // 1. Try fast Vision AI first (reads real 3D boxes cleanly)
+      try {
+        const aiRes = await Promise.race([
+          readBarcodeFromImage(compressed),
+          new Promise<{ success: boolean; barkod: string }>((resolve) =>
+            setTimeout(() => resolve({ success: false, barkod: "" }), 10000)
+          ),
+        ]);
+        if (aiRes.success && aiRes.barkod) {
+          code = aiRes.barkod;
+        }
+      } catch {
+        // Fall through to local barcode reader
+      }
+
+      // 2. Local fallback (native BarcodeDetector / Tesseract)
+      if (!code) {
+        setOcrProgress(75);
+        setOcrMessage(t("ocrFallback"));
+        code = await scanBarcodeLocally(compressed, (pct, msg) => {
+          setOcrProgress(Math.max(75, pct));
+          setOcrMessage(msg);
+        });
+      }
+
+      if (code) {
+        logLocalOcrUsage(`Barkod OCR: ${code}`);
+        const matched = applyBarcodeMatchFromDb(code);
+        if (!matched) {
+          setDraft((prev) => ({ ...prev, barkod: code, barkodTipi: "okunan" }));
+        }
+        showToast(
+          matched
+            ? `${t("barcodeLabel")}: ${code} ✓`
+            : `${t("barcodeLabel")}: ${code}`,
+          "success"
+        );
+      } else {
+        showToast(t("ocrNotReadable"), "error");
+      }
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : t("ocrNotReadable"), "error");
+    } finally {
+      setIsOcrLoading(false);
+      setOcrMessage(null);
+      setOcrProgress(0);
+      setOcrPreviewImage(null);
+    }
+  };
+
+  const handleBarcodePhotoCapture = async () => {
+    const frame = barcodeCamRef.current?.captureFrame();
+    if (!frame) {
+      barcodeFileRef.current?.click();
+      return;
+    }
+    await runBarcodeOcr(frame);
+  };
+
+  const handleBarcodeFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const compressed = await readAndCompressFile(file);
+      await runBarcodeOcr(compressed);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Görsel okunamadı.", "error");
+    }
+  };
+
+  // STEP 2: Hybrid Smart Vision OCR (Fast Gemini Vision primary -> clean center-cropped local OCR fallback)
+  const runProductLabelOcr = async (imageDataUrl: string) => {
+    setIsOcrLoading(true);
+    setOcrPreviewImage(imageDataUrl);
+    setOcrProgress(15);
+    setOcrMessage(t("ocrPreparing"));
+
+    try {
+      const [ocrImg, thumb] = await Promise.all([
+        compressImage(imageDataUrl, 900, 675, 0.75),
+        compressImage(imageDataUrl, 480, 360, 0.5),
+      ]);
+
+      setOcrProgress(38);
+      setOcrMessage(t("ocrUploading"));
+
+      let marka = "";
+      let urunAdi = "";
+      let olcu = "";
+      let barkod = "";
+      let usedSource: "ai" | "local" | "none" = "none";
+
+      // 1. Primary: Fast Vision AI (ignores faces/backgrounds, reads real 3D boxes & labels accurately)
+      try {
+        setOcrProgress(55);
+        setOcrMessage(t("ocrAnalyzing"));
+        const aiRes = await Promise.race([
+          processImage(ocrImg),
+          new Promise<{ success: false; marka: string; urunAdi: string; olcu: string; barkod: string }>(
+            (resolve) =>
+              setTimeout(
+                () => resolve({ success: false, marka: "", urunAdi: "", olcu: "", barkod: "" }),
+                18000
+              )
+          ),
+        ]);
+
+        if (aiRes.success && (aiRes.marka || aiRes.urunAdi || aiRes.olcu || aiRes.barkod)) {
+          marka = aiRes.marka;
+          urunAdi = aiRes.urunAdi;
+          olcu = aiRes.olcu;
+          barkod = aiRes.barkod;
+          usedSource = "ai";
+        }
+      } catch {
+        // Fallback to local OCR below
+      }
+
+      // 2. Automatic Offline / Zero-Cost Fallback: Confidence-filtered center-cropped local OCR
+      if (usedSource === "none") {
+        setOcrProgress(75);
+        setOcrMessage(t("ocrFallback"));
+        const localRes = await scanLabelLocally(ocrImg, records, (pct) => {
+          setOcrProgress(Math.max(75, Math.min(96, pct)));
+        });
+        if (localRes.marka || localRes.urunAdi || localRes.olcu || localRes.barkod) {
+          marka = localRes.marka;
+          urunAdi = localRes.urunAdi;
+          olcu = localRes.olcu;
+          barkod = localRes.barkod;
+          usedSource = "local";
+        }
+      }
+
+      setOcrProgress(100);
+      logLocalOcrUsage(
+        `${usedSource === "ai" ? "Vision AI" : "Yerel OCR"}: ${marka} ${urunAdi}`.trim() || "Tarama"
+      );
+
+      // Check if detected barcode matches an existing product in this company's DB
+      const matchedExisting = barkod ? records.find((r) => r.barkod === barkod) : undefined;
+
+      // Populate newly recognized fields; preserve existing values for fields not found in photo
+      setDraft((prev) => ({
+        ...prev,
+        marka:
+          marka ||
+          prev.marka.trim() ||
+          (matchedExisting && matchedExisting.marka !== "Markasız" ? matchedExisting.marka : ""),
+        urunAdi: urunAdi || prev.urunAdi.trim() || matchedExisting?.urunAdi || "",
+        olcu: olcu || prev.olcu.trim() || matchedExisting?.olcu || "",
+        barkod: prev.barkod.trim() || barkod || "",
+        barkodTipi: prev.barkod.trim()
+          ? prev.barkodTipi
+          : barkod
+            ? "okunan"
+            : prev.barkodTipi,
+        kategori: prev.kategori.trim() || matchedExisting?.kategori || "",
+        urunGrubu: prev.urunGrubu.trim() || matchedExisting?.urunGrubu || "",
+        fotograf: thumb || prev.fotograf,
+      }));
+
+      if (usedSource === "ai") {
+        showToast(t("ocrDoneAi"), "success");
+      } else if (usedSource === "local") {
+        showToast(t("ocrDoneLocal"), "success");
+      } else {
+        showToast(t("ocrNotReadable"), "info");
+      }
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : t("ocrNotReadable"), "error");
+    } finally {
+      setIsOcrLoading(false);
+      setOcrMessage(null);
+      setOcrProgress(0);
+      setOcrPreviewImage(null);
+    }
+  };
+
+  const handleOcrLiveCapture = async () => {
+    const frame = ocrCamRef.current?.captureFrame();
+    if (!frame) {
+      ocrCameraFileRef.current?.click();
+      return;
+    }
+    await runProductLabelOcr(frame);
+  };
+
+  const handleOcrFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const compressed = await readAndCompressFile(file);
+      await runProductLabelOcr(compressed);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Dosya işlenemedi.", "error");
+    }
+  };
+
+  const handleProductPhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const compressed = await readAndCompressFile(file);
+      setDraft((prev) => ({ ...prev, fotograf: compressed }));
+      showToast("Ürün fotoğrafı eklendi.", "success");
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Fotoğraf eklenemedi.", "error");
+    }
+  };
+
+  // STEP 4: Category & Group helpers
+  const selectedCategoryObj = useMemo(
+    () => categories.find((c) => c.ad === draft.kategori) || null,
+    [categories, draft.kategori]
+  );
+
+  const handleAddCategory = () => {
+    const name = window.prompt("Yeni kategori adı:");
+    if (!name || !name.trim()) return;
+    const clean = name.trim();
+    if (categories.some((c) => c.ad.toLowerCase() === clean.toLowerCase())) {
+      showToast("Bu kategori zaten mevcut.", "info");
+      return;
+    }
+    const newCat: CategoryItem = {
+      id: `cat_${Date.now()}`,
+      ad: clean,
+      gruplar: [],
+    };
+    mutateTenant((t) => ({ ...t, categories: [...t.categories, newCat] }));
+    setDraft((prev) => ({ ...prev, kategori: clean, urunGrubu: "" }));
+    showToast(`Kategori eklendi: ${clean}`, "success");
+  };
+
+  const handleAddGroupToCategory = (catId: string) => {
+    const target = categories.find((c) => c.id === catId);
+    if (!target) return;
+    const groupName = window.prompt(`"${target.ad}" kategorisine yeni ürün grubu:`);
+    if (!groupName || !groupName.trim()) return;
+    const clean = groupName.trim();
+    mutateTenant((t) => ({
+      ...t,
+      categories: t.categories.map((c) =>
+        c.id === catId && !c.gruplar.includes(clean)
+          ? { ...c, gruplar: [...c.gruplar, clean] }
+          : c
+      ),
+    }));
+    if (draft.kategori === target.ad) {
+      setDraft((prev) => ({ ...prev, urunGrubu: clean }));
+    }
+    showToast(`Grup eklendi: ${clean}`, "success");
+  };
+
+  const handleRenameCategory = (catId: string) => {
+    const target = categories.find((c) => c.id === catId);
+    if (!target) return;
+    const nextName = window.prompt("Kategori adını düzenle:", target.ad);
+    if (!nextName || !nextName.trim()) return;
+    const clean = nextName.trim();
+    mutateTenant((t) => ({
+      ...t,
+      categories: t.categories.map((c) => (c.id === catId ? { ...c, ad: clean } : c)),
+    }));
+    if (draft.kategori === target.ad) {
+      setDraft((prev) => ({ ...prev, kategori: clean }));
+    }
+  };
+
+  const handleRenameGroup = (catId: string, oldGroup: string) => {
+    const nextName = window.prompt("Grup adını düzenle:", oldGroup);
+    if (!nextName || !nextName.trim()) return;
+    const clean = nextName.trim();
+    mutateTenant((t) => ({
+      ...t,
+      categories: t.categories.map((c) =>
+        c.id === catId
+          ? { ...c, gruplar: c.gruplar.map((g) => (g === oldGroup ? clean : g)) }
+          : c
+      ),
+    }));
+    if (draft.urunGrubu === oldGroup) {
+      setDraft((prev) => ({ ...prev, urunGrubu: clean }));
+    }
+  };
+
+  // STEP 6: Final Save (Enforces SaaS product limit + Auto Google Sheets Sync)
+  const handleSaveRecord = async () => {
+    if (isSavingRecord || !activeTenant || !settings) return;
+
+    const isEditing = draft.editingId !== null;
+    if (!isEditing && records.length >= activeTenant.limitler.maksUrun) {
+      showToast(
+        `Plan ürün limitine ulaştınız (${activeTenant.limitler.maksUrun} ürün). Süper Admin üzerinden limit artırabilirsiniz.`,
+        "error"
+      );
+      return;
+    }
+
+    setIsSavingRecord(true);
+    const targetId = draft.editingId ?? nextRowId;
+    const nowStr = formatDateTime();
+
+    let finalBarcode = draft.barkod.trim();
+    let finalBarcodeType = draft.barkodTipi;
+
+    if (!finalBarcode) {
+      finalBarcode = generateEAN13(settings.barkodOneki || "290", targetId + 300);
+      finalBarcodeType = "sistem";
+    }
+
+    const existing = isEditing ? records.find((r) => r.id === targetId) : undefined;
+
+    const record: ProductRecord = {
+      id: targetId,
+      barkod: finalBarcode,
+      barkodTipi: finalBarcodeType,
+      marka: draft.marka.trim() || "Markasız",
+      urunAdi: draft.urunAdi.trim(),
+      olcu: draft.olcu.trim(),
+      stok: Math.max(0, Number(draft.stok) || 0),
+      kategori: draft.kategori.trim(),
+      urunGrubu: draft.urunGrubu.trim(),
+      alisFiyati: parsePrice(draft.alisFiyati),
+      satisFiyati: parsePrice(draft.satisFiyati),
+      fotograf: draft.fotograf || undefined,
+      kullanici: activeUser.ad,
+      olusturmaTarihi: existing?.olusturmaTarihi || nowStr,
+      guncellemeTarihi: isEditing ? nowStr : undefined,
+    };
+
+    const nextRecords = isEditing
+      ? records.map((r) => (r.id === targetId ? record : r))
+      : [...records, record];
+
+    const logDetail = JSON.stringify({
+      marka: record.marka,
+      urun_adi: record.urunAdi || null,
+      stok: record.stok,
+      barkod: record.barkod,
+    });
+
+    mutateTenant(
+      (t) => ({
+        ...t,
+        records: nextRecords,
+        auditLogs: appendTenantLog(t, isEditing ? "guncelle" : "kaydet", logDetail, targetId),
+      }),
+      {
+        islem: isEditing ? "guncelle" : "kaydet",
+        detay: logDetail,
+        hedefId: targetId,
+      }
+    );
+
+    // Sync with Google Sheets automatically if enabled in tenant plan & configured
+    const targetSheetId = settings.googleSheetId || sheetsConfig?.defaultSheetId || "";
+    let sheetsSyncedMsg = "";
+    if (
+      activeTenant.limitler.sheetsSenkron &&
+      sheetsConfig?.hasServiceAccount &&
+      targetSheetId
+    ) {
+      try {
+        const res = isEditing
+          ? await syncAllToSheets(nextRecords, targetSheetId, settings.googleSheetSayfa)
+          : await saveRecordToSheets(record, targetSheetId, settings.googleSheetSayfa);
+        if (res.success) {
+          mutateTenant((t) => ({
+            ...t,
+            settings: { ...t.settings, sonSheetsSenkron: formatTime() },
+          }));
+          sheetsSyncedMsg = " + Google E-Tablo";
+        }
+      } catch {
+        // Local record already saved
+      }
+    }
+
+    setDraft(EMPTY_DRAFT);
+    setStep(1);
+    setIsSavingRecord(false);
+    showToast(
+      isEditing
+        ? `Satır #${targetId} güncellendi${sheetsSyncedMsg}!`
+        : `Satır #${targetId} kaydedildi${sheetsSyncedMsg}!`,
+      "success"
+    );
+  };
+
+  // Edit / Delete from RecordsTab
+  const handleEditRecord = (record: ProductRecord) => {
+    setDraft({
+      editingId: record.id,
+      barkod: record.barkod,
+      barkodTipi: record.barkodTipi,
+      marka: record.marka === "Markasız" ? "" : record.marka,
+      urunAdi: record.urunAdi,
+      olcu: record.olcu,
+      stok: record.stok,
+      kategori: record.kategori,
+      urunGrubu: record.urunGrubu,
+      alisFiyati: record.alisFiyati !== null ? String(record.alisFiyati) : "",
+      satisFiyati: record.satisFiyati !== null ? String(record.satisFiyati) : "",
+      fotograf: record.fotograf || "",
+    });
+    setActiveTab("giris");
+    setStep(6);
+  };
+
+  const handleDeleteRecord = (record: ProductRecord) => {
+    const ok = window.confirm(`#${record.id} (${record.marka} ${record.urunAdi}) silinsin mi?`);
+    if (!ok) return;
+    mutateTenant(
+      (t) => ({
+        ...t,
+        records: t.records.filter((r) => r.id !== record.id),
+        auditLogs: appendTenantLog(t, "sil", `${record.marka} ${record.urunAdi}`, record.id),
+      }),
+      { islem: "sil", detay: `${record.marka} ${record.urunAdi}`, hedefId: record.id }
+    );
+    if (draft.editingId === record.id) {
+      setDraft(EMPTY_DRAFT);
+      setStep(1);
+    }
+    showToast(`#${record.id} silindi.`, "info");
+  };
+
+  const handleCancelEdit = () => {
+    setDraft(EMPTY_DRAFT);
+    setStep(1);
+    showToast("Düzenleme iptal edildi.", "info");
+  };
+
+  // Excel export handler (checks tenant feature flag)
+  const handleExportExcel = (list?: ProductRecord[]) => {
+    if (!activeTenant) return;
+    if (!activeTenant.limitler.excelDisaAktar) {
+      showToast("Excel dışa aktarma özelliği paketinizde kapalı.", "error");
+      return;
+    }
+    const target = list ?? records;
+    if (target.length === 0) {
+      showToast("Excel için dışa aktarılacak kayıt yok.", "info");
+      return;
+    }
+    exportToExcel(target, `${activeTenant.slug}-urunler.xlsx`);
+    mutateTenant((t) => ({
+      ...t,
+      settings: { ...t.settings, sonExcelGuncelleme: formatTime() },
+    }));
+    showToast(`Excel indirildi (${target.length} kayıt).`, "success");
+  };
+
+  // Excel import handler: imports rows directly into the company's isolated DB
+  const handleImportExcel = async (file: File) => {
+    if (!activeTenant || !settings) return;
+    try {
+      const imported = await importFromExcel(
+        file,
+        nextRowId,
+        settings.barkodOneki || "290",
+        activeUser.ad
+      );
+      if (imported.length === 0) {
+        showToast("Excel dosyasında içe aktarılacak uygun ürün satırı bulunamadı.", "error");
+        return;
+      }
+      const remaining = activeTenant.limitler.maksUrun - records.length;
+      if (remaining <= 0) {
+        showToast(
+          `Plan ürün limitine ulaştınız (${activeTenant.limitler.maksUrun} ürün).`,
+          "error"
+        );
+        return;
+      }
+      const toAdd = imported.slice(0, remaining);
+      mutateTenant(
+        (t) => ({
+          ...t,
+          records: [...t.records, ...toAdd],
+          auditLogs: appendTenantLog(
+            t,
+            "kaydet",
+            `Excel içe aktarma: ${toAdd.length} ürün (${file.name})`
+          ),
+        }),
+        { islem: "excel_ice_aktar", detay: `${toAdd.length} ürün (${file.name})` }
+      );
+      showToast(`${toAdd.length} ürün Excel'den firma veritabanına aktarıldı!`, "success");
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error ? err.message : "Excel dosyası okunurken hata oluştu.",
+        "error"
+      );
+    }
+  };
+
+  const handlePrintLabels = (items: ProductRecord[]) => {
+    if (!activeTenant) return;
+    if (!activeTenant.limitler.etiketPdf) {
+      showToast("Etiket PDF özelliği paketinizde kapalı.", "error");
+      return;
+    }
+    setPrintRecords(items);
+  };
+
+  // System Tab: Save & Sync Settings
+  const handleSaveAndSyncSettings = async (nextSettings: SystemSettings) => {
+    if (!activeTenant) return;
+    mutateTenant(
+      (t) => ({
+        ...t,
+        settings: nextSettings,
+        auditLogs: appendTenantLog(
+          t,
+          "ayar",
+          `onek:${nextSettings.barkodOneki}, sayfa:${nextSettings.googleSheetSayfa}`
+        ),
+      }),
+      {
+        islem: "ayar",
+        detay: `onek:${nextSettings.barkodOneki}, sayfa:${nextSettings.googleSheetSayfa}`,
+      }
+    );
+
+    if (!activeTenant.limitler.sheetsSenkron) {
+      showToast("Ayarlar kaydedildi. (Google E-Tablo senkronu Profesyonel/Kurumsal planlarda aktiftir)", "info");
+      return;
+    }
+
+    const targetSheetId = nextSettings.googleSheetId || sheetsConfig?.defaultSheetId || "";
+    if (!sheetsConfig?.hasServiceAccount) {
+      showToast("Ayarlar kaydedildi. (Google E-Tablo senkronu için .env servis hesabı gerekli)", "info");
+      return;
+    }
+    if (!targetSheetId) {
+      showToast("Ayarlar kaydedildi. (Senkron için Google E-Tablo ID veya URL girin)", "info");
+      return;
+    }
+
+    setIsSyncingSheets(true);
+    try {
+      const res = await syncAllToSheets(records, targetSheetId, nextSettings.googleSheetSayfa);
+      if (res.success) {
+        const nowTime = formatTime();
+        mutateTenant(
+          (t) => ({
+            ...t,
+            settings: { ...t.settings, sonSheetsSenkron: nowTime },
+            auditLogs: appendTenantLog(
+              t,
+              "senkronla",
+              `${records.length} kayıt Google E-Tabloya aktarıldı`
+            ),
+          }),
+          { islem: "senkronla", detay: `${records.length} kayıt Google E-Tabloya aktarıldı` }
+        );
+        showToast(res.message || "Google E-Tablo senkronize edildi!", "success");
+      } else {
+        showToast(res.error || "Google E-Tablo senkronu başarısız.", "error");
+      }
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Senkron hatası.", "error");
+    } finally {
+      setIsSyncingSheets(false);
+    }
+  };
+
+  // User Management handlers (enforces max users limit)
+  const handleAddUser = (ad: string, pin: string, rol: UserRole) => {
+    if (!activeTenant) return;
+    if (users.length >= activeTenant.limitler.maksKullanici) {
+      showToast(
+        `Plan kullanıcı limitine ulaştınız (${activeTenant.limitler.maksKullanici} kullanıcı).`,
+        "error"
+      );
+      return;
+    }
+    const item: UserItem = {
+      id: `u_${Date.now()}`,
+      ad,
+      pin,
+      rol,
+      aktif: true,
+    };
+    mutateTenant((t) => ({ ...t, users: [...t.users, item] }));
+    showToast(`Kullanıcı eklendi: ${ad}`, "success");
+  };
+
+  const handleChangeUserPin = (userId: string) => {
+    const target = users.find((u) => u.id === userId);
+    if (!target) return;
+    const nextPin = window.prompt(`${target.ad} için yeni PIN (en az 4 hane):`);
+    if (!nextPin || nextPin.trim().length < 4) {
+      if (nextPin !== null) showToast("PIN en az 4 karakter olmalıdır.", "error");
+      return;
+    }
+    mutateTenant((t) => ({
+      ...t,
+      users: t.users.map((u) => (u.id === userId ? { ...u, pin: nextPin.trim() } : u)),
+    }));
+    showToast(`${target.ad} PIN güncellendi.`, "success");
+  };
+
+  const handleToggleUserActive = (userId: string) => {
+    mutateTenant((t) => ({
+      ...t,
+      users: t.users.map((u) => (u.id === userId ? { ...u, aktif: !u.aktif } : u)),
+    }));
+  };
+
+  const handleSwitchUser = (user: UserItem) => {
+    if (user.id === activeUser.id) return;
+    const enteredPin = window.prompt(`"${user.ad}" hesabına geçmek için PIN girin:`);
+    if (enteredPin === null) return;
+    if (enteredPin.trim() !== user.pin) {
+      showToast("Hatalı PIN!", "error");
+      return;
+    }
+    setActiveUserId(user.id);
+    showToast(`Aktif kullanıcı: ${user.ad}`, "success");
+  };
+
+  const handleLoginSuccess = (tenant: Tenant, user: UserItem) => {
+    setActiveTenantId(tenant.id);
+    setActiveUserId(user.id);
+    setIsLoggedIn(true);
+    saveCustomerSession(tenant.id, user.id);
+    setDraft(EMPTY_DRAFT);
+    setStep(1);
+    setActiveTab("giris");
+    showToast(`Hoş geldiniz, ${user.ad} (${tenant.ad})`, "success");
+  };
+
+  const handleLogout = () => {
+    clearCustomerSession();
+    setIsLoggedIn(false);
+    setActiveTenantId("");
+    setActiveUserId("");
+    setDraft(EMPTY_DRAFT);
+    setStep(1);
+  };
+
+  const goPrevStep = () => setStep((s) => (s > 1 ? ((s - 1) as WizardStep) : 1));
+  const goNextStep = () => setStep((s) => (s < 6 ? ((s + 1) as WizardStep) : 6));
+
+  if (!mounted || !db) {
+    return (
+      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-[#1e4b75] animate-spin" />
+      </main>
+    );
+  }
+
+  // Global Maintenance Mode Screen
+  if (db.maintenanceMode) {
+    return (
+      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-lg p-6 max-w-md w-full text-center flex flex-col items-center gap-3">
+          <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
+            <Wrench className="w-7 h-7" />
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">Sistem Bakım Modunda</h1>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            StokNet SaaS platformu şu anda yönetici tarafından bakım moduna alınmıştır. Kısa süre
+            içinde yeniden erişime açılacaktır.
+          </p>
+          <Link
+            href="/super-admin"
+            className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-semibold transition-all"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            Süper Admin Paneli
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  // Customer Login Gate (Every company has its own login & isolated DB)
+  if (!isLoggedIn || !activeTenant || !settings) {
+    return (
+      <CustomerLoginScreen
+        db={db}
+        initialTenantSlug={urlTenantSlug}
+        onLoginSuccess={handleLoginSuccess}
+      />
+    );
+  }
+
+  // Suspended Tenant Screen
+  if (activeTenant.durum === "Askıda") {
+    return (
+      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-red-200 shadow-lg p-6 max-w-md w-full text-center flex flex-col items-center gap-3">
+          <div className="w-14 h-14 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center">
+            <Lock className="w-7 h-7" />
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">Firma Hesabı Askıya Alındı</h1>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            <strong>{activeTenant.ad}</strong> çalışma alanı şu anda <strong>Askıda</strong>{" "}
+            durumundadır. Erişimi yeniden açmak için sistem yöneticinizle iletişime geçin.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold cursor-pointer"
+            >
+              Farklı Firma ile Giriş Yap
+            </button>
+            <Link
+              href="/super-admin"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-semibold"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Süper Admin Paneli
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const currentStepKey = STEP_KEYS.find((m) => m.num === step)?.key || "step1Short";
+  const currentStepLabel = t(currentStepKey);
+  const displayRowNumber = draft.editingId ?? nextRowId;
+
+  return (
+    <div className="min-h-dvh bg-[#eff3f7] text-slate-900 flex flex-col">
+      {/* Hidden File Inputs */}
+      <input
+        ref={barcodeFileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleBarcodeFileSelected}
+      />
+      <input
+        ref={ocrCameraFileRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={handleOcrFileSelected}
+      />
+      <input
+        ref={ocrGalleryFileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleOcrFileSelected}
+      />
+      <input
+        ref={productPhotoCamRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={handleProductPhotoSelected}
+      />
+      <input
+        ref={productPhotoGalleryRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleProductPhotoSelected}
+      />
+
+      {/* Floating Toast */}
+      {toast && (
+        <div
+          className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl shadow-lg border text-xs sm:text-sm font-semibold flex items-center gap-2 max-w-[92vw] no-print ${
+            toast.type === "error"
+              ? "bg-red-600 text-white border-red-700"
+              : toast.type === "info"
+                ? "bg-[#1e4b75] text-white border-[#153654]"
+                : "bg-emerald-600 text-white border-emerald-700"
+          }`}
+        >
+          {toast.type === "error" ? (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          )}
+          <span className="truncate">{toast.text}</span>
+        </div>
+      )}
+
+      {/* OCR Loading Overlay (Captured photo preview + live stage + smooth progress bar) */}
+      {isOcrLoading && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="bg-white rounded-2xl p-5 shadow-2xl border border-slate-200 flex flex-col items-center gap-3 max-w-xs w-full text-center">
+            {ocrPreviewImage && (
+              <div className="relative w-24 h-24 rounded-xl overflow-hidden border-2 border-[#1e4b75]/40 shadow-sm">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={ocrPreviewImage}
+                  alt="OCR Preview"
+                  className="w-full h-full object-cover opacity-80"
+                />
+                <div className="absolute inset-0 bg-slate-900/35 flex items-center justify-center">
+                  <Loader2 className="w-8 h-8 text-white animate-spin" />
+                </div>
+              </div>
+            )}
+            {!ocrPreviewImage && <Loader2 className="w-9 h-9 text-[#1e4b75] animate-spin" />}
+            <div className="font-bold text-slate-900 text-sm">
+              {ocrMessage || t("ocrAnalyzing")}
+            </div>
+            <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className="h-full bg-[#1e4b75] transition-all duration-300"
+                style={{ width: `${Math.max(10, ocrProgress)}%` }}
+              />
+            </div>
+            <div className="text-[11px] font-mono font-bold text-[#1e4b75]">
+              %{Math.max(10, ocrProgress)}
+            </div>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              {t("ocrProcessingDesc")}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* QR Modal */}
+      <QrCodeModal open={qrModalOpen} url={tenantQrUrl} onClose={() => setQrModalOpen(false)} />
+
+      {/* Label Print Modal */}
+      <LabelPrintModal records={printRecords} onClose={() => setPrintRecords([])} />
+
+      {/* Global Announcement Banner (Set by Super Admin) */}
+      {db.globalAnnouncement.trim() && (
+        <div className="bg-amber-400 text-slate-950 px-3 py-1.5 text-xs font-semibold text-center flex items-center justify-center gap-2 no-print">
+          <Megaphone className="w-3.5 h-3.5 shrink-0" />
+          <span>{db.globalAnnouncement}</span>
+        </div>
+      )}
+
+      {/* =====================================================================
+          TOP NAVY HEADER BAR
+          ===================================================================== */}
+      <header className="sticky top-0 z-30 bg-[#1e4b75] text-white shadow-sm safe-top no-print">
+        <div className="max-w-xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
+          {/* Left: User + Status Pill */}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab("sistem")}
+              className="font-bold text-sm sm:text-base tracking-tight hover:underline cursor-pointer shrink-0"
+            >
+              {activeUser.ad}
+            </button>
+
+            {draft.editingId !== null ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#f5b800] text-slate-900 text-xs font-bold shadow-xs truncate">
+                <Pencil className="w-3 h-3 shrink-0" />
+                {t("editing")}: #{draft.editingId}
+              </span>
+            ) : (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/15 text-white/95 text-xs font-medium shrink-0">
+                {t("newRow")}
+              </span>
+            )}
+          </div>
+
+          {/* Center: QR + Super Admin Shortcut */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setQrModalOpen(true)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              {t("qr")}
+            </button>
+
+            <Link
+              href="/super-admin"
+              title={t("superAdminPanel")}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-200 text-xs font-semibold active:scale-95 transition-all"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t("admin")}</span>
+            </Link>
+          </div>
+
+          {/* Right: Live Dot + Total / Today Counter */}
+          <div className="flex items-center gap-1.5 text-xs text-white/90 font-medium shrink-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
+            <span className="whitespace-nowrap">
+              {t("total")} {records.length} · {t("today")} {todayCount}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* Active Tenant + Session Mini Pill Bar */}
+      <div className="max-w-xl w-full mx-auto px-3 pt-2 pb-1 flex items-center justify-between gap-2 no-print">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/90 border border-[#1e4b75]/25 text-[#1e4b75] text-xs font-medium shadow-2xs truncate">
+          <User className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">
+            {activeUser.ad} #{displayRowNumber}
+            {activeTab === "giris" ? ` · ${currentStepLabel}` : ""}
+          </span>
+        </div>
+
+        <div className="inline-flex items-center gap-1.5 max-w-[58%]">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 text-xs font-semibold shadow-2xs truncate">
+            <Building2 className="w-3.5 h-3.5 text-[#1e4b75] shrink-0" />
+            <span className="truncate">{activeTenant.ad}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Çıkış Yap"
+            aria-label="Çıkış Yap"
+            className="p-1.5 rounded-full bg-white border border-slate-200 hover:bg-red-50 hover:border-red-200 text-slate-500 hover:text-red-600 shadow-2xs cursor-pointer shrink-0"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* =====================================================================
+          MAIN CONTENT AREA
+          ===================================================================== */}
+      <main className="flex-1 max-w-xl w-full mx-auto px-3 pt-1 no-print">
+        {/* TAB 1: GİRİŞ (6-Step Stock Entry Wizard) */}
+        {activeTab === "giris" && (
+          <div className="flex flex-col pb-40">
+            {/* 6-Step Progress Bar */}
+            <nav aria-label="Steps" className="grid grid-cols-6 gap-1 mb-3 bg-[#eff3f7] pt-1">
+              {STEP_KEYS.map((s) => {
+                const isActive = step === s.num;
+                const isDone = step > s.num;
+                return (
+                  <button
+                    key={s.num}
+                    type="button"
+                    onClick={() => setStep(s.num)}
+                    className={`flex flex-col items-center pb-1.5 border-b-[3px] transition-all cursor-pointer ${
+                      isActive
+                        ? "border-[#1e4b75] text-[#1e4b75] font-bold"
+                        : isDone
+                          ? "border-emerald-600 text-emerald-700 font-semibold"
+                          : "border-slate-300/80 text-slate-500 font-medium"
+                    }`}
+                  >
+                    <span className="text-xs leading-tight">{s.num}</span>
+                    <span className="text-[11px] leading-tight truncate max-w-full">
+                      {t(s.key)}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* STEP 1: BARKOD */}
+            {step === 1 && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
+                <h1 className="text-lg font-bold text-[#1e4b75]">{t("step1Title")}</h1>
+
+                <LiveCameraBox
+                  ref={barcodeCamRef}
+                  mode="barcode"
+                  active={activeTab === "giris" && step === 1}
+                  onBarcodeDetected={handleBarcodeDetected}
+                />
+
+                <p className="text-xs text-slate-500">{t("step1Hint")}</p>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    {t("barcodeNumber")}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={draft.barkod}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          barkod: e.target.value,
+                          barkodTipi: "okunan",
+                        }))
+                      }
+                      placeholder={t("barcodePlaceholder")}
+                      className="flex-1 h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => barcodeCamRef.current?.flipCamera()}
+                      aria-label="Flip camera"
+                      className="w-12 h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-[#1e4b75] active:scale-95 transition-all cursor-pointer shrink-0"
+                    >
+                      <RefreshCw className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleBarcodePhotoCapture}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <Camera className="w-4 h-4 text-[#1e4b75]" />
+                  {t("captureWithCamera")}
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => barcodeFileRef.current?.click()}
+                    className="h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
+                  >
+                    <ImageIcon className="w-4 h-4 text-emerald-600" />
+                    {t("pickFromGallery")}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleGenerateSystemBarcode}
+                    className="h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
+                  >
+                    <Tag className="w-4 h-4 text-amber-500" />
+                    {t("noBarcodeGenerate")}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!draft.barkod.trim()) {
+                      handleGenerateSystemBarcode();
+                    }
+                    setStep(2);
+                  }}
+                  className="w-full h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                  {t("labelAsBarcode")}
+                </button>
+              </div>
+            )}
+
+            {/* STEP 2: MARKA & ÜRÜN ADI */}
+            {step === 2 && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h1 className="text-lg font-bold text-[#1e4b75]">{t("step2Title")}</h1>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {t("barcodeLabel")}:{" "}
+                      {draft.barkod ? (
+                        <span className="font-mono font-semibold text-slate-700">
+                          {draft.barkod}
+                          {draft.barkodTipi === "sistem" ? " (sistem)" : ""}
+                        </span>
+                      ) : (
+                        t("systemWillAssign")
+                      )}
+                    </p>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
+                    {t("ocrBadge")}
+                  </span>
+                </div>
+
+                <LiveCameraBox
+                  ref={ocrCamRef}
+                  mode="ocr"
+                  active={activeTab === "giris" && step === 2}
+                />
+
+                <p className="text-xs text-slate-500">{t("step2Hint")}</p>
+
+                <button
+                  type="button"
+                  onClick={handleOcrLiveCapture}
+                  disabled={isOcrLoading}
+                  className="w-full h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
+                >
+                  {isOcrLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
+                  {isOcrLoading ? ocrMessage || t("ocrAnalyzing") : t("captureAndReadOcr")}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => ocrCameraFileRef.current?.click()}
+                  disabled={isOcrLoading}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
+                >
+                  <Smartphone className="w-4 h-4 text-[#1e4b75]" />
+                  {t("hdCameraApp")}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => ocrGalleryFileRef.current?.click()}
+                  disabled={isOcrLoading}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
+                >
+                  <ImageIcon className="w-4 h-4 text-emerald-600" />
+                  {t("pickFromGallery")}
+                </button>
+
+                <div className="rounded-xl bg-[#f1f5f9] px-3 py-2.5 text-xs text-slate-600 leading-relaxed">
+                  {t("step2InfoBanner")}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    {t("brand")}
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.marka}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, marka: e.target.value }))}
+                    placeholder={t("brandPlaceholder")}
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    {t("productName")}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={draft.urunAdi}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, urunAdi: e.target.value }))}
+                    placeholder={t("productNamePlaceholder")}
+                    className="w-full p-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15 resize-y"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    {t("sizeSpec")}
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.olcu}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, olcu: e.target.value }))}
+                    placeholder="ör. 8x120 mm, 500 ml"
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                  />
+                </div>
+
+                {draft.fotograf && (
+                  <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-slate-300">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={draft.fotograf}
+                      alt="Ürün fotoğrafı"
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setDraft((prev) => ({ ...prev, fotograf: "" }))}
+                      aria-label="Fotoğrafı kaldır"
+                      className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/75 text-white flex items-center justify-center"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => productPhotoCamRef.current?.click()}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <Camera className="w-4 h-4 text-slate-600" />
+                  Ürün Fotoğrafı Çek
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => productPhotoGalleryRef.current?.click()}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4 text-emerald-600" />
+                  Fotoğrafı Galeriden Seç
+                </button>
+              </div>
+            )}
+
+            {/* STEP 3: STOK ADEDİ */}
+            {step === 3 && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-4">
+                <div>
+                  <h1 className="text-lg font-bold text-[#1e4b75]">3. Stok Adedi</h1>
+                  {(draft.marka || draft.urunAdi) && (
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {draft.marka} {draft.urunAdi}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((prev) => ({ ...prev, stok: Math.max(0, prev.stok - 1) }))
+                    }
+                    aria-label="Azalt"
+                    className="w-16 h-16 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-800 active:scale-95 transition-all cursor-pointer shrink-0"
+                  >
+                    <Minus className="w-6 h-6" />
+                  </button>
+
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={draft.stok}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      setDraft((prev) => ({
+                        ...prev,
+                        stok: isNaN(val) ? 0 : Math.max(0, val),
+                      }));
+                    }}
+                    className="flex-1 min-w-0 h-16 rounded-2xl border-2 border-[#1e4b75] bg-white text-center text-3xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1e4b75]/20"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setDraft((prev) => ({ ...prev, stok: prev.stok + 1 }))}
+                    aria-label="Artır"
+                    className="w-16 h-16 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-800 active:scale-95 transition-all cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-6 h-6" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {[5, 10, 20, 50, 100].map((inc) => (
+                    <button
+                      key={inc}
+                      type="button"
+                      onClick={() => setDraft((prev) => ({ ...prev, stok: prev.stok + inc }))}
+                      className="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
+                    >
+                      +{inc}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setDraft((prev) => ({ ...prev, stok: 0 }))}
+                    className="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
+                  >
+                    Sıfırla
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 4: KATEGORİ & ÜRÜN GRUBU */}
+            {step === 4 && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-4">
+                <h1 className="text-lg font-bold text-[#1e4b75]">4. Kategori & Ürün Grubu</h1>
+
+                <div className="flex flex-col gap-2">
+                  <label className="text-xs font-semibold text-slate-600">Kategori</label>
+                  <div className="flex flex-wrap gap-2">
+                    {categories.map((cat) => {
+                      const selected = draft.kategori === cat.ad;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              kategori: selected ? "" : cat.ad,
+                              urunGrubu: "",
+                            }))
+                          }
+                          className={`px-4 py-2 rounded-full border text-sm font-medium transition-all active:scale-95 cursor-pointer ${
+                            selected
+                              ? "bg-[#1e4b75] border-[#1e4b75] text-white shadow-xs"
+                              : "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
+                          }`}
+                        >
+                          {cat.ad}
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={handleAddCategory}
+                      className="px-4 py-2 rounded-full border border-dashed border-slate-400 bg-white hover:bg-slate-50 text-[#1e4b75] text-sm font-medium inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" /> Yeni kategori
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2 pt-1">
+                  <label className="text-xs font-semibold text-slate-600">Ürün grubu</label>
+                  {!selectedCategoryObj ? (
+                    <p className="text-sm text-slate-400">Önce kategori seçin</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedCategoryObj.gruplar.map((grp) => {
+                        const selected = draft.urunGrubu === grp;
+                        return (
+                          <button
+                            key={grp}
+                            type="button"
+                            onClick={() =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                urunGrubu: selected ? "" : grp,
+                              }))
+                            }
+                            className={`px-3.5 py-1.5 rounded-full border text-sm font-medium transition-all active:scale-95 cursor-pointer ${
+                              selected
+                                ? "bg-emerald-600 border-emerald-600 text-white"
+                                : "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
+                            }`}
+                          >
+                            {grp}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => handleAddGroupToCategory(selectedCategoryObj.id)}
+                        className="px-3.5 py-1.5 rounded-full border border-dashed border-slate-400 bg-white hover:bg-slate-50 text-[#1e4b75] text-sm font-medium inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" /> Yeni grup
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* STEP 5: FİYATLAR */}
+            {step === 5 && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3.5">
+                <h1 className="text-lg font-bold text-[#1e4b75]">5. Fiyatlar</h1>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Alış fiyatı (₺)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={draft.alisFiyati}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, alisFiyati: e.target.value }))
+                    }
+                    placeholder="0,00"
+                    className="w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Satış fiyatı (₺)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={draft.satisFiyati}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, satisFiyati: e.target.value }))
+                    }
+                    placeholder="0,00"
+                    className="w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+                  />
+                </div>
+
+                {(() => {
+                  const buy = parsePrice(draft.alisFiyati);
+                  const sell = parsePrice(draft.satisFiyati);
+                  if (buy !== null && sell !== null && buy > 0) {
+                    const profit = sell - buy;
+                    const pct = Math.round((profit / buy) * 100);
+                    return (
+                      <div className="rounded-xl bg-[#f1f5f9] px-3 py-2 text-xs text-slate-700 flex items-center justify-between">
+                        <span>Tahmini Kâr:</span>
+                        <strong className={profit >= 0 ? "text-emerald-700" : "text-red-600"}>
+                          {formatPrice(profit)} (%{pct})
+                        </strong>
+                      </div>
+                    );
+                  }
+                  return <div className="h-3 rounded-full bg-slate-100" />;
+                })()}
+              </div>
+            )}
+
+            {/* STEP 6: SON KONTROL */}
+            {step === 6 && (
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
+                <h1 className="text-lg font-bold text-[#1e4b75]">6. Son Kontrol</h1>
+
+                {draft.editingId !== null && (
+                  <div className="rounded-xl bg-[#fef7e0] border border-[#f5dfa0] px-3.5 py-2.5 flex items-center justify-between gap-2 text-sm text-amber-900">
+                    <span>Satır #{draft.editingId} düzenleniyor.</span>
+                    <button
+                      type="button"
+                      onClick={handleCancelEdit}
+                      className="px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer"
+                    >
+                      Vazgeç
+                    </button>
+                  </div>
+                )}
+
+                <p className="text-xs text-slate-500">Düzeltmek için satıra dokunun.</p>
+
+                <div className="divide-y divide-slate-100">
+                  {[
+                    {
+                      label: "Barkod",
+                      value: draft.barkod
+                        ? `${draft.barkod}${draft.barkodTipi === "sistem" ? " (sistem)" : ""}`
+                        : "Kaydedince sistem atayacak",
+                      isEmpty: !draft.barkod,
+                      targetStep: 1 as WizardStep,
+                    },
+                    {
+                      label: "Marka",
+                      value: draft.marka || "boş",
+                      isEmpty: !draft.marka,
+                      targetStep: 2 as WizardStep,
+                    },
+                    {
+                      label: "Ürün adı",
+                      value: draft.urunAdi || "boş",
+                      isEmpty: !draft.urunAdi,
+                      targetStep: 2 as WizardStep,
+                    },
+                    {
+                      label: "Ölçü",
+                      value: draft.olcu || "boş",
+                      isEmpty: !draft.olcu,
+                      targetStep: 2 as WizardStep,
+                    },
+                    {
+                      label: "Stok",
+                      value: String(draft.stok),
+                      isEmpty: false,
+                      targetStep: 3 as WizardStep,
+                    },
+                    {
+                      label: "Kategori",
+                      value: draft.kategori || "boş",
+                      isEmpty: !draft.kategori,
+                      targetStep: 4 as WizardStep,
+                    },
+                    {
+                      label: "Ürün grubu",
+                      value: draft.urunGrubu || "boş",
+                      isEmpty: !draft.urunGrubu,
+                      targetStep: 4 as WizardStep,
+                    },
+                    {
+                      label: "Alış fiyatı",
+                      value:
+                        parsePrice(draft.alisFiyati) !== null
+                          ? formatPrice(parsePrice(draft.alisFiyati))
+                          : "boş",
+                      isEmpty: parsePrice(draft.alisFiyati) === null,
+                      targetStep: 5 as WizardStep,
+                    },
+                    {
+                      label: "Satış fiyatı",
+                      value:
+                        parsePrice(draft.satisFiyati) !== null
+                          ? formatPrice(parsePrice(draft.satisFiyati))
+                          : "boş",
+                      isEmpty: parsePrice(draft.satisFiyati) === null,
+                      targetStep: 5 as WizardStep,
+                    },
+                    {
+                      label: "Fotoğraf",
+                      value: draft.fotograf ? "Eklendi ✓" : "boş",
+                      isEmpty: !draft.fotograf,
+                      targetStep: 2 as WizardStep,
+                    },
+                  ].map((row) => (
+                    <button
+                      key={row.label}
+                      type="button"
+                      onClick={() => setStep(row.targetStep)}
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 rounded-lg px-1 transition-colors cursor-pointer"
+                    >
+                      <span className="text-xs font-medium text-slate-500 w-24 shrink-0">
+                        {row.label}
+                      </span>
+                      <span
+                        className={`flex-1 text-sm leading-snug ${
+                          row.isEmpty ? "italic text-slate-400" : "text-slate-900 font-medium"
+                        }`}
+                      >
+                        {row.value}
+                      </span>
+                      <Pencil className="w-4 h-4 text-amber-500 shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: KAYITLAR */}
+        {activeTab === "kayitlar" && (
+          <RecordsTab
+            records={records}
+            onExportExcel={handleExportExcel}
+            onImportExcel={handleImportExcel}
+            onPrintLabels={handlePrintLabels}
+            onEditRecord={handleEditRecord}
+            onDeleteRecord={handleDeleteRecord}
+          />
+        )}
+
+        {/* TAB 3: SİSTEM */}
+        {activeTab === "sistem" && (
+          <SystemTab
+            tenantName={activeTenant.ad}
+            tenantSlug={activeTenant.slug}
+            tenantDbKey={getTenantDbKey(activeTenant.id)}
+            appUrl={tenantQrUrl}
+            totalCount={records.length}
+            todayCount={todayCount}
+            hasDraft={hasDraft}
+            settings={settings}
+            sheetsConfig={sheetsConfig}
+            users={users}
+            activeUser={activeUser}
+            categories={categories}
+            auditLogs={auditLogs}
+            isSyncingSheets={isSyncingSheets}
+            onExportExcel={() => handleExportExcel()}
+            onImportExcel={handleImportExcel}
+            onLogout={handleLogout}
+            onSaveAndSyncSettings={handleSaveAndSyncSettings}
+            onAddUser={handleAddUser}
+            onChangeUserPin={handleChangeUserPin}
+            onToggleUserActive={handleToggleUserActive}
+            onSwitchUser={handleSwitchUser}
+            onAddCategory={handleAddCategory}
+            onRenameCategory={handleRenameCategory}
+            onAddGroup={handleAddGroupToCategory}
+            onRenameGroup={handleRenameGroup}
+          />
+        )}
+      </main>
+
+      {/* FIXED WIZARD ACTION BAR */}
+      {activeTab === "giris" && (
+        <div className="fixed bottom-[62px] left-0 right-0 z-20 bg-[#eff3f7]/95 backdrop-blur-sm border-t border-slate-200/80 px-3 py-2.5 no-print">
+          <div className="max-w-xl mx-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={goPrevStep}
+              disabled={step === 1}
+              className="h-12 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              {t("back")}
+            </button>
+
+            {step < 6 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={goNextStep}
+                  className="h-12 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
+                >
+                  {t("skip")}
+                  <FastForward className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={goNextStep}
+                  className="flex-1 h-12 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer shadow-xs"
+                >
+                  {t("next")}
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSaveRecord}
+                disabled={isSavingRecord}
+                className="flex-1 h-12 rounded-xl bg-[#1f8f45] hover:bg-[#187638] text-white text-sm font-bold inline-flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer shadow-xs disabled:opacity-60"
+              >
+                {isSavingRecord ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Check className="w-5 h-5 stroke-[2.5]" />
+                )}
+                {t("save")}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* BOTTOM FIXED 3-TAB NAVIGATION BAR */}
+      <footer className="fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 safe-bottom no-print">
+        <div className="max-w-xl mx-auto grid grid-cols-3 h-[62px]">
+          <button
+            type="button"
+            onClick={() => setActiveTab("giris")}
+            className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === "giris"
+                ? "bg-[#e8f0f8] text-[#1e4b75]"
+                : "text-slate-500 hover:bg-slate-50"
+            }`}
+          >
+            <Camera className="w-5 h-5" />
+            <span>{t("tabEntry")}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("kayitlar")}
+            className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === "kayitlar"
+                ? "bg-[#e8f0f8] text-[#1e4b75]"
+                : "text-slate-500 hover:bg-slate-50"
+            }`}
+          >
+            <ClipboardList className="w-5 h-5" />
+            <span>{t("tabRecords")}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("sistem")}
+            className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === "sistem"
+                ? "bg-[#e8f0f8] text-[#1e4b75]"
+                : "text-slate-500 hover:bg-slate-50"
+            }`}
+          >
+            <Settings className="w-5 h-5" />
+            <span>{t("tabSystem")}</span>
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+}

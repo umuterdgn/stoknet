@@ -578,7 +578,7 @@ export default function SuperAdminPage() {
             </button>
 
             <Link
-              href="/"
+              href="/app"
               className="w-full h-10 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5"
             >
               Müşteri Uygulamasına Dön
@@ -647,7 +647,7 @@ export default function SuperAdminPage() {
 
           <div className="flex items-center gap-2 shrink-0">
             <Link
-              href="/"
+              href="/app"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-xs font-semibold transition-all"
             >
               <ExternalLink className="w-3.5 h-3.5" />
@@ -865,7 +865,7 @@ export default function SuperAdminPage() {
                               Yönet
                             </button>
                             <Link
-                              href={`/?tenant=${encodeURIComponent(t.slug)}`}
+                              href={`/app?tenant=${encodeURIComponent(t.slug)}`}
                               className="px-2.5 py-1 rounded-lg bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-semibold"
                             >
                               Aç
@@ -988,7 +988,7 @@ export default function SuperAdminPage() {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
-                        href={`/?tenant=${encodeURIComponent(selectedTenant.slug)}`}
+                        href={`/app?tenant=${encodeURIComponent(selectedTenant.slug)}`}
                         className="h-9 px-3 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-semibold inline-flex items-center gap-1.5"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
