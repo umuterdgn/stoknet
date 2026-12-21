@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   Camera,
@@ -47,6 +47,7 @@ import {
   SAAS_DB_KEY,
   clearCustomerSession,
   getTenantDbKey,
+  isSubscriptionExpired,
   loadCustomerSession,
   loadSaasDb,
   makeGlobalLog,
@@ -59,7 +60,7 @@ import {
   formatDateTime,
   formatPrice,
   formatTime,
-  generateEAN13,
+  generateUniqueEAN13,
   getTodayPrefix,
   importFromExcel,
   parsePrice,
@@ -92,18 +93,69 @@ const STEP_KEYS: Array<{ num: WizardStep; key: "step1Short" | "step2Short" | "st
   { num: 6, key: "step6Short" },
 ];
 
+const emptySubscribe = () => () => {};
+
+function initClientAppState() {
+  if (typeof window === "undefined") {
+    return {
+      db: null as SaasDatabase | null,
+      activeTenantId: "",
+      activeUserId: "",
+      isLoggedIn: false,
+      urlTenantSlug: "",
+      appOrigin: "http://localhost:3000",
+    };
+  }
+  const loaded = loadSaasDb();
+  const appOrigin = window.location.origin;
+  const params = new URLSearchParams(window.location.search);
+  const slugParam = params.get("tenant") || "";
+
+  let activeTenantId = "";
+  let activeUserId = "";
+  let isLoggedIn = false;
+
+  const session = loadCustomerSession();
+  if (session) {
+    const matchedTenant = loaded.tenants.find((t) => t.id === session.tenantId);
+    const matchedUser = matchedTenant?.users.find(
+      (u) => u.id === session.userId && u.aktif
+    );
+    const slugMatches =
+      !slugParam ||
+      matchedTenant?.slug === slugParam ||
+      matchedTenant?.id === slugParam;
+
+    if (matchedTenant && matchedUser && slugMatches) {
+      activeTenantId = matchedTenant.id;
+      activeUserId = matchedUser.id;
+      isLoggedIn = true;
+    }
+  }
+
+  return {
+    db: loaded,
+    activeTenantId,
+    activeUserId,
+    isLoggedIn,
+    urlTenantSlug: slugParam,
+    appOrigin,
+  };
+}
+
 export default function StokNetApp() {
   const { t } = useAppPreferences();
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("giris");
   const [step, setStep] = useState<WizardStep>(1);
 
-  // Multi-Tenant SaaS Database & Auth Session state
-  const [db, setDb] = useState<SaasDatabase | null>(null);
-  const [activeTenantId, setActiveTenantId] = useState<string>("");
-  const [activeUserId, setActiveUserId] = useState<string>("");
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [urlTenantSlug, setUrlTenantSlug] = useState("");
+  // Multi-Tenant SaaS Database & Auth Session state (initialized synchronously on client)
+  const [initialClient] = useState(initClientAppState);
+  const [db, setDb] = useState<SaasDatabase | null>(initialClient.db);
+  const [activeTenantId, setActiveTenantId] = useState<string>(initialClient.activeTenantId);
+  const [activeUserId, setActiveUserId] = useState<string>(initialClient.activeUserId);
+  const [isLoggedIn, setIsLoggedIn] = useState(initialClient.isLoggedIn);
+  const [urlTenantSlug] = useState(initialClient.urlTenantSlug);
 
   // Wizard draft
   const [draft, setDraft] = useState<WizardDraft>(EMPTY_DRAFT);
@@ -121,7 +173,8 @@ export default function StokNetApp() {
   );
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [printRecords, setPrintRecords] = useState<ProductRecord[]>([]);
-  const [appOrigin, setAppOrigin] = useState("http://localhost:3000");
+  const appOrigin = initialClient.appOrigin;
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Camera & file input refs
   const barcodeCamRef = useRef<LiveCameraHandle | null>(null);
@@ -134,50 +187,18 @@ export default function StokNetApp() {
 
   const showToast = useCallback(
     (text: string, type: "success" | "error" | "info" = "success") => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       setToast({ text, type });
-      setTimeout(() => {
-        setToast((prev) => (prev?.text === text ? null : prev));
+      toastTimerRef.current = setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
       }, 3400);
     },
     []
   );
 
-  // Hydrate SaaS DB & check Customer Login Session on mount
+  // External subscriptions: Google Sheets status check & cross-tab storage sync
   useEffect(() => {
-    const loaded = loadSaasDb();
-    setDb(loaded);
-
-    let slugParam = "";
-    if (typeof window !== "undefined") {
-      setAppOrigin(window.location.origin);
-      const params = new URLSearchParams(window.location.search);
-      slugParam = params.get("tenant") || "";
-      setUrlTenantSlug(slugParam);
-    }
-
-    const session = loadCustomerSession();
-    if (session) {
-      const matchedTenant = loaded.tenants.find((t) => t.id === session.tenantId);
-      const matchedUser = matchedTenant?.users.find(
-        (u) => u.id === session.userId && u.aktif
-      );
-      const slugMatches =
-        !slugParam ||
-        matchedTenant?.slug === slugParam ||
-        matchedTenant?.id === slugParam;
-
-      if (matchedTenant && matchedUser && slugMatches) {
-        setActiveTenantId(matchedTenant.id);
-        setActiveUserId(matchedUser.id);
-        setIsLoggedIn(true);
-      } else if (slugParam) {
-        // URL points to a different tenant -> require login for that tenant
-        setIsLoggedIn(false);
-      }
-    }
-
-    setMounted(true);
-
     checkSheetsConfig()
       .then((cfg) => setSheetsConfig(cfg))
       .catch(() => {});
@@ -188,7 +209,10 @@ export default function StokNetApp() {
       }
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   const activeTenant: Tenant | null = useMemo(() => {
@@ -307,11 +331,18 @@ export default function StokNetApp() {
     return compressImage(raw, 640, 480, 0.55);
   };
 
-  // Local OCR is 100% free & unlimited (runs in browser Web Worker; zero API cost / zero quota)
-  const logLocalOcrUsage = (detail: string) => {
+  // Track Vision AI vs local OCR usage against tenant quota
+  const hasAiOcrQuota = Boolean(
+    activeTenant && activeTenant.aylikOcrKullanim < activeTenant.limitler.ocrHakkiAylik
+  );
+
+  const logOcrUsage = (detail: string, countAgainstQuota: boolean) => {
     mutateTenant(
-      (t) => ({ ...t, aylikOcrKullanim: t.aylikOcrKullanim + 1 }),
-      { islem: "yerel_ocr", detay: detail }
+      (t) => ({
+        ...t,
+        aylikOcrKullanim: countAgainstQuota ? t.aylikOcrKullanim + 1 : t.aylikOcrKullanim,
+      }),
+      { islem: countAgainstQuota ? "ai_ocr" : "yerel_ocr", detay: detail }
     );
   };
 
@@ -362,7 +393,8 @@ export default function StokNetApp() {
 
   const handleGenerateSystemBarcode = () => {
     const seq = draft.editingId || nextRowId;
-    const generated = generateEAN13(settings?.barkodOneki || "290", seq + 300);
+    const existingBarcodes = records.map((r) => r.barkod);
+    const generated = generateUniqueEAN13(settings?.barkodOneki || "290", seq + 300, existingBarcodes);
     setDraft((prev) => ({
       ...prev,
       barkod: generated,
@@ -389,22 +421,26 @@ export default function StokNetApp() {
       setOcrMessage(t("ocrAnalyzing"));
 
       let code = "";
-      // 1. Try fast Vision AI first (reads real 3D boxes cleanly)
-      try {
-        const aiRes = await Promise.race([
-          readBarcodeFromImage(compressed),
-          new Promise<{ success: boolean; barkod: string }>((resolve) =>
-            setTimeout(() => resolve({ success: false, barkod: "" }), 10000)
-          ),
-        ]);
-        if (aiRes.success && aiRes.barkod) {
-          code = aiRes.barkod;
+      let usedAi = false;
+      // 1. Try fast Vision AI first if monthly AI OCR quota allows
+      if (hasAiOcrQuota) {
+        try {
+          const aiRes = await Promise.race([
+            readBarcodeFromImage(compressed),
+            new Promise<{ success: boolean; barkod: string }>((resolve) =>
+              setTimeout(() => resolve({ success: false, barkod: "" }), 10000)
+            ),
+          ]);
+          if (aiRes.success && aiRes.barkod) {
+            code = aiRes.barkod;
+            usedAi = true;
+          }
+        } catch {
+          // Fall through to local barcode reader
         }
-      } catch {
-        // Fall through to local barcode reader
       }
 
-      // 2. Local fallback (native BarcodeDetector / Tesseract)
+      // 2. Local fallback (native BarcodeDetector / Tesseract - 100% free)
       if (!code) {
         setOcrProgress(75);
         setOcrMessage(t("ocrFallback"));
@@ -415,7 +451,7 @@ export default function StokNetApp() {
       }
 
       if (code) {
-        logLocalOcrUsage(`Barkod OCR: ${code}`);
+        logOcrUsage(`Barkod OCR: ${code}`, usedAi);
         const matched = applyBarcodeMatchFromDb(code);
         if (!matched) {
           setDraft((prev) => ({ ...prev, barkod: code, barkodTipi: "okunan" }));
@@ -482,30 +518,32 @@ export default function StokNetApp() {
       let barkod = "";
       let usedSource: "ai" | "local" | "none" = "none";
 
-      // 1. Primary: Fast Vision AI (ignores faces/backgrounds, reads real 3D boxes & labels accurately)
-      try {
-        setOcrProgress(55);
-        setOcrMessage(t("ocrAnalyzing"));
-        const aiRes = await Promise.race([
-          processImage(ocrImg),
-          new Promise<{ success: false; marka: string; urunAdi: string; olcu: string; barkod: string }>(
-            (resolve) =>
-              setTimeout(
-                () => resolve({ success: false, marka: "", urunAdi: "", olcu: "", barkod: "" }),
-                18000
-              )
-          ),
-        ]);
+      // 1. Primary: Fast Vision AI if monthly AI OCR quota allows
+      if (hasAiOcrQuota) {
+        try {
+          setOcrProgress(55);
+          setOcrMessage(t("ocrAnalyzing"));
+          const aiRes = await Promise.race([
+            processImage(ocrImg),
+            new Promise<{ success: false; marka: string; urunAdi: string; olcu: string; barkod: string }>(
+              (resolve) =>
+                setTimeout(
+                  () => resolve({ success: false, marka: "", urunAdi: "", olcu: "", barkod: "" }),
+                  18000
+                )
+            ),
+          ]);
 
-        if (aiRes.success && (aiRes.marka || aiRes.urunAdi || aiRes.olcu || aiRes.barkod)) {
-          marka = aiRes.marka;
-          urunAdi = aiRes.urunAdi;
-          olcu = aiRes.olcu;
-          barkod = aiRes.barkod;
-          usedSource = "ai";
+          if (aiRes.success && (aiRes.marka || aiRes.urunAdi || aiRes.olcu || aiRes.barkod)) {
+            marka = aiRes.marka;
+            urunAdi = aiRes.urunAdi;
+            olcu = aiRes.olcu;
+            barkod = aiRes.barkod;
+            usedSource = "ai";
+          }
+        } catch {
+          // Fallback to local OCR below
         }
-      } catch {
-        // Fallback to local OCR below
       }
 
       // 2. Automatic Offline / Zero-Cost Fallback: Confidence-filtered center-cropped local OCR
@@ -525,8 +563,9 @@ export default function StokNetApp() {
       }
 
       setOcrProgress(100);
-      logLocalOcrUsage(
-        `${usedSource === "ai" ? "Vision AI" : "Yerel OCR"}: ${marka} ${urunAdi}`.trim() || "Tarama"
+      logOcrUsage(
+        `${usedSource === "ai" ? "Vision AI" : "Yerel OCR"}: ${marka} ${urunAdi}`.trim() || "Tarama",
+        usedSource === "ai"
       );
 
       // Check if detected barcode matches an existing product in this company's DB
@@ -653,9 +692,13 @@ export default function StokNetApp() {
     const nextName = window.prompt("Kategori adını düzenle:", target.ad);
     if (!nextName || !nextName.trim()) return;
     const clean = nextName.trim();
+    if (clean === target.ad) return;
     mutateTenant((t) => ({
       ...t,
       categories: t.categories.map((c) => (c.id === catId ? { ...c, ad: clean } : c)),
+      records: t.records.map((r) =>
+        r.kategori === target.ad ? { ...r, kategori: clean } : r
+      ),
     }));
     if (draft.kategori === target.ad) {
       setDraft((prev) => ({ ...prev, kategori: clean }));
@@ -663,15 +706,22 @@ export default function StokNetApp() {
   };
 
   const handleRenameGroup = (catId: string, oldGroup: string) => {
+    const target = categories.find((c) => c.id === catId);
     const nextName = window.prompt("Grup adını düzenle:", oldGroup);
     if (!nextName || !nextName.trim()) return;
     const clean = nextName.trim();
+    if (clean === oldGroup) return;
     mutateTenant((t) => ({
       ...t,
       categories: t.categories.map((c) =>
         c.id === catId
           ? { ...c, gruplar: c.gruplar.map((g) => (g === oldGroup ? clean : g)) }
           : c
+      ),
+      records: t.records.map((r) =>
+        r.urunGrubu === oldGroup && (!target || r.kategori === target.ad)
+          ? { ...r, urunGrubu: clean }
+          : r
       ),
     }));
     if (draft.urunGrubu === oldGroup) {
@@ -700,7 +750,11 @@ export default function StokNetApp() {
     let finalBarcodeType = draft.barkodTipi;
 
     if (!finalBarcode) {
-      finalBarcode = generateEAN13(settings.barkodOneki || "290", targetId + 300);
+      finalBarcode = generateUniqueEAN13(
+        settings.barkodOneki || "290",
+        targetId + 300,
+        records.map((r) => r.barkod)
+      );
       finalBarcodeType = "sistem";
     }
 
@@ -803,13 +857,14 @@ export default function StokNetApp() {
     setStep(6);
   };
 
-  const handleDeleteRecord = (record: ProductRecord) => {
+  const handleDeleteRecord = async (record: ProductRecord) => {
     const ok = window.confirm(`#${record.id} (${record.marka} ${record.urunAdi}) silinsin mi?`);
     if (!ok) return;
+    const nextRecords = records.filter((r) => r.id !== record.id);
     mutateTenant(
       (t) => ({
         ...t,
-        records: t.records.filter((r) => r.id !== record.id),
+        records: nextRecords,
         auditLogs: appendTenantLog(t, "sil", `${record.marka} ${record.urunAdi}`, record.id),
       }),
       { islem: "sil", detay: `${record.marka} ${record.urunAdi}`, hedefId: record.id }
@@ -818,6 +873,26 @@ export default function StokNetApp() {
       setDraft(EMPTY_DRAFT);
       setStep(1);
     }
+
+    const targetSheetId = settings?.googleSheetId || sheetsConfig?.defaultSheetId || "";
+    if (
+      activeTenant?.limitler.sheetsSenkron &&
+      sheetsConfig?.hasServiceAccount &&
+      targetSheetId
+    ) {
+      try {
+        const res = await syncAllToSheets(nextRecords, targetSheetId, settings?.googleSheetSayfa);
+        if (res.success) {
+          mutateTenant((t) => ({
+            ...t,
+            settings: { ...t.settings, sonSheetsSenkron: formatTime() },
+          }));
+        }
+      } catch {
+        // Local delete already saved
+      }
+    }
+
     showToast(`#${record.id} silindi.`, "info");
   };
 
@@ -855,7 +930,8 @@ export default function StokNetApp() {
         file,
         nextRowId,
         settings.barkodOneki || "290",
-        activeUser.ad
+        activeUser.ad,
+        records.map((r) => r.barkod)
       );
       if (imported.length === 0) {
         showToast("Excel dosyasında içe aktarılacak uygun ürün satırı bulunamadı.", "error");
@@ -870,10 +946,11 @@ export default function StokNetApp() {
         return;
       }
       const toAdd = imported.slice(0, remaining);
+      const nextRecords = [...records, ...toAdd];
       mutateTenant(
         (t) => ({
           ...t,
-          records: [...t.records, ...toAdd],
+          records: nextRecords,
           auditLogs: appendTenantLog(
             t,
             "kaydet",
@@ -882,7 +959,33 @@ export default function StokNetApp() {
         }),
         { islem: "excel_ice_aktar", detay: `${toAdd.length} ürün (${file.name})` }
       );
-      showToast(`${toAdd.length} ürün Excel'den firma veritabanına aktarıldı!`, "success");
+
+      const targetSheetId = settings.googleSheetId || sheetsConfig?.defaultSheetId || "";
+      if (
+        activeTenant.limitler.sheetsSenkron &&
+        sheetsConfig?.hasServiceAccount &&
+        targetSheetId
+      ) {
+        try {
+          const res = await syncAllToSheets(nextRecords, targetSheetId, settings.googleSheetSayfa);
+          if (res.success) {
+            mutateTenant((t) => ({
+              ...t,
+              settings: { ...t.settings, sonSheetsSenkron: formatTime() },
+            }));
+          }
+        } catch {
+          // Local import already saved
+        }
+      }
+
+      const skipped = imported.length - toAdd.length;
+      showToast(
+        skipped > 0
+          ? `${toAdd.length} ürün aktarıldı (${skipped} satır plan limiti nedeniyle atlandı).`
+          : `${toAdd.length} ürün Excel'den firma veritabanına aktarıldı!`,
+        skipped > 0 ? "info" : "success"
+      );
     } catch (err: unknown) {
       showToast(
         err instanceof Error ? err.message : "Excel dosyası okunurken hata oluştu.",
@@ -900,9 +1003,13 @@ export default function StokNetApp() {
     setPrintRecords(items);
   };
 
-  // System Tab: Save & Sync Settings
+  // System Tab: Save & Sync Settings (Admin only)
   const handleSaveAndSyncSettings = async (nextSettings: SystemSettings) => {
     if (!activeTenant) return;
+    if (activeUser.rol !== "Yönetici") {
+      showToast(t("adminOnlyNotice"), "error");
+      return;
+    }
     mutateTenant(
       (t) => ({
         ...t,
@@ -962,9 +1069,18 @@ export default function StokNetApp() {
     }
   };
 
-  // User Management handlers (enforces max users limit)
+  // User Management handlers (Admin only + enforces max users & unique username)
   const handleAddUser = (ad: string, pin: string, rol: UserRole) => {
     if (!activeTenant) return;
+    if (activeUser.rol !== "Yönetici") {
+      showToast(t("adminOnlyNotice"), "error");
+      return;
+    }
+    const cleanAd = ad.trim();
+    if (users.some((u) => u.ad.toLocaleLowerCase("tr-TR") === cleanAd.toLocaleLowerCase("tr-TR"))) {
+      showToast(`"${cleanAd}" kullanıcı adı zaten mevcut.`, "error");
+      return;
+    }
     if (users.length >= activeTenant.limitler.maksKullanici) {
       showToast(
         `Plan kullanıcı limitine ulaştınız (${activeTenant.limitler.maksKullanici} kullanıcı).`,
@@ -974,16 +1090,20 @@ export default function StokNetApp() {
     }
     const item: UserItem = {
       id: `u_${Date.now()}`,
-      ad,
+      ad: cleanAd,
       pin,
       rol,
       aktif: true,
     };
     mutateTenant((t) => ({ ...t, users: [...t.users, item] }));
-    showToast(`Kullanıcı eklendi: ${ad}`, "success");
+    showToast(`Kullanıcı eklendi: ${cleanAd}`, "success");
   };
 
   const handleChangeUserPin = (userId: string) => {
+    if (activeUser.rol !== "Yönetici" && userId !== activeUser.id) {
+      showToast(t("adminOnlyNotice"), "error");
+      return;
+    }
     const target = users.find((u) => u.id === userId);
     if (!target) return;
     const nextPin = window.prompt(`${target.ad} için yeni PIN (en az 4 hane):`);
@@ -999,6 +1119,10 @@ export default function StokNetApp() {
   };
 
   const handleToggleUserActive = (userId: string) => {
+    if (activeUser.rol !== "Yönetici") {
+      showToast(t("adminOnlyNotice"), "error");
+      return;
+    }
     mutateTenant((t) => ({
       ...t,
       users: t.users.map((u) => (u.id === userId ? { ...u, aktif: !u.aktif } : u)),
@@ -1006,7 +1130,7 @@ export default function StokNetApp() {
   };
 
   const handleSwitchUser = (user: UserItem) => {
-    if (user.id === activeUser.id) return;
+    if (user.id === activeUser.id || !activeTenant) return;
     const enteredPin = window.prompt(`"${user.ad}" hesabına geçmek için PIN girin:`);
     if (enteredPin === null) return;
     if (enteredPin.trim() !== user.pin) {
@@ -1014,6 +1138,7 @@ export default function StokNetApp() {
       return;
     }
     setActiveUserId(user.id);
+    saveCustomerSession(activeTenant.id, user.id);
     showToast(`Aktif kullanıcı: ${user.ad}`, "success");
   };
 
@@ -1056,17 +1181,14 @@ export default function StokNetApp() {
           <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
             <Wrench className="w-7 h-7" />
           </div>
-          <h1 className="text-xl font-bold text-slate-900">Sistem Bakım Modunda</h1>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            StokNet SaaS platformu şu anda yönetici tarafından bakım moduna alınmıştır. Kısa süre
-            içinde yeniden erişime açılacaktır.
-          </p>
+          <h1 className="text-xl font-bold text-slate-900">{t("maintenanceTitle")}</h1>
+          <p className="text-sm text-slate-600 leading-relaxed">{t("maintenanceDesc")}</p>
           <Link
             href="/super-admin"
             className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-semibold transition-all"
           >
             <ShieldCheck className="w-4 h-4" />
-            Süper Admin Paneli
+            {t("superAdminPanel")}
           </Link>
         </div>
       </main>
@@ -1084,18 +1206,23 @@ export default function StokNetApp() {
     );
   }
 
-  // Suspended Tenant Screen
-  if (activeTenant.durum === "Askıda") {
+  // Suspended or Subscription Expired Tenant Screen
+  const isExpired = isSubscriptionExpired(activeTenant.abonelikBitis);
+  if (activeTenant.durum === "Askıda" || isExpired) {
     return (
       <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl border border-red-200 shadow-lg p-6 max-w-md w-full text-center flex flex-col items-center gap-3">
           <div className="w-14 h-14 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center">
             <Lock className="w-7 h-7" />
           </div>
-          <h1 className="text-xl font-bold text-slate-900">Firma Hesabı Askıya Alındı</h1>
+          <h1 className="text-xl font-bold text-slate-900">
+            {isExpired ? t("expiredTitle") : t("suspendedTitle")}
+          </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
-            <strong>{activeTenant.ad}</strong> çalışma alanı şu anda <strong>Askıda</strong>{" "}
-            durumundadır. Erişimi yeniden açmak için sistem yöneticinizle iletişime geçin.
+            <strong>{activeTenant.ad}</strong>{" "}
+            {isExpired
+              ? `${t("expiredDesc")} (${activeTenant.abonelikBitis})`
+              : "çalışma alanı şu anda Askıda durumundadır. Erişimi yeniden açmak için sistem yöneticinizle iletişime geçin."}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
             <button
@@ -1103,14 +1230,14 @@ export default function StokNetApp() {
               onClick={handleLogout}
               className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold cursor-pointer"
             >
-              Farklı Firma ile Giriş Yap
+              {t("switchCompanyLogin")}
             </button>
             <Link
               href="/super-admin"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-semibold"
             >
               <ShieldCheck className="w-4 h-4" />
-              Süper Admin Paneli
+              {t("superAdminPanel")}
             </Link>
           </div>
         </div>
@@ -1540,7 +1667,7 @@ export default function StokNetApp() {
                     type="text"
                     value={draft.olcu}
                     onChange={(e) => setDraft((prev) => ({ ...prev, olcu: e.target.value }))}
-                    placeholder="ör. 8x120 mm, 500 ml"
+                    placeholder={t("sizePlaceholder")}
                     className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
                   />
                 </div>
@@ -1550,13 +1677,13 @@ export default function StokNetApp() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={draft.fotograf}
-                      alt="Ürün fotoğrafı"
+                      alt={t("photo")}
                       className="w-full h-full object-cover"
                     />
                     <button
                       type="button"
                       onClick={() => setDraft((prev) => ({ ...prev, fotograf: "" }))}
-                      aria-label="Fotoğrafı kaldır"
+                      aria-label={t("delete")}
                       className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/75 text-white flex items-center justify-center"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -1570,7 +1697,7 @@ export default function StokNetApp() {
                   className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                 >
                   <Camera className="w-4 h-4 text-slate-600" />
-                  Ürün Fotoğrafı Çek
+                  {t("takeProductPhoto")}
                 </button>
 
                 <button
@@ -1579,7 +1706,7 @@ export default function StokNetApp() {
                   className="w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                 >
                   <ImageIcon className="w-4 h-4 text-emerald-600" />
-                  Fotoğrafı Galeriden Seç
+                  {t("pickProductPhoto")}
                 </button>
               </div>
             )}
@@ -1588,7 +1715,7 @@ export default function StokNetApp() {
             {step === 3 && (
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-4">
                 <div>
-                  <h1 className="text-lg font-bold text-[#1e4b75]">3. Stok Adedi</h1>
+                  <h1 className="text-lg font-bold text-[#1e4b75]">{t("step3Title")}</h1>
                   {(draft.marka || draft.urunAdi) && (
                     <p className="text-xs text-slate-500 mt-0.5">
                       {draft.marka} {draft.urunAdi}
@@ -1648,7 +1775,7 @@ export default function StokNetApp() {
                     onClick={() => setDraft((prev) => ({ ...prev, stok: 0 }))}
                     className="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
                   >
-                    Sıfırla
+                    {t("reset")}
                   </button>
                 </div>
               </div>
@@ -1657,10 +1784,10 @@ export default function StokNetApp() {
             {/* STEP 4: KATEGORİ & ÜRÜN GRUBU */}
             {step === 4 && (
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-4">
-                <h1 className="text-lg font-bold text-[#1e4b75]">4. Kategori & Ürün Grubu</h1>
+                <h1 className="text-lg font-bold text-[#1e4b75]">{t("step4Title")}</h1>
 
                 <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold text-slate-600">Kategori</label>
+                  <label className="text-xs font-semibold text-slate-600">{t("category")}</label>
                   <div className="flex flex-wrap gap-2">
                     {categories.map((cat) => {
                       const selected = draft.kategori === cat.ad;
@@ -1691,15 +1818,15 @@ export default function StokNetApp() {
                       onClick={handleAddCategory}
                       className="px-4 py-2 rounded-full border border-dashed border-slate-400 bg-white hover:bg-slate-50 text-[#1e4b75] text-sm font-medium inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
                     >
-                      <Plus className="w-4 h-4" /> Yeni kategori
+                      <Plus className="w-4 h-4" /> {t("newCategory")}
                     </button>
                   </div>
                 </div>
 
                 <div className="flex flex-col gap-2 pt-1">
-                  <label className="text-xs font-semibold text-slate-600">Ürün grubu</label>
+                  <label className="text-xs font-semibold text-slate-600">{t("productGroup")}</label>
                   {!selectedCategoryObj ? (
-                    <p className="text-sm text-slate-400">Önce kategori seçin</p>
+                    <p className="text-sm text-slate-400">{t("selectCategoryFirst")}</p>
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {selectedCategoryObj.gruplar.map((grp) => {
@@ -1729,7 +1856,7 @@ export default function StokNetApp() {
                         onClick={() => handleAddGroupToCategory(selectedCategoryObj.id)}
                         className="px-3.5 py-1.5 rounded-full border border-dashed border-slate-400 bg-white hover:bg-slate-50 text-[#1e4b75] text-sm font-medium inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
                       >
-                        <Plus className="w-4 h-4" /> Yeni grup
+                        <Plus className="w-4 h-4" /> {t("newGroup")}
                       </button>
                     </div>
                   )}
@@ -1740,11 +1867,11 @@ export default function StokNetApp() {
             {/* STEP 5: FİYATLAR */}
             {step === 5 && (
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3.5">
-                <h1 className="text-lg font-bold text-[#1e4b75]">5. Fiyatlar</h1>
+                <h1 className="text-lg font-bold text-[#1e4b75]">{t("step5Title")}</h1>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Alış fiyatı (₺)
+                    {t("buyPrice")}
                   </label>
                   <input
                     type="text"
@@ -1760,7 +1887,7 @@ export default function StokNetApp() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Satış fiyatı (₺)
+                    {t("sellPrice")}
                   </label>
                   <input
                     type="text"
@@ -1782,7 +1909,7 @@ export default function StokNetApp() {
                     const pct = Math.round((profit / buy) * 100);
                     return (
                       <div className="rounded-xl bg-[#f1f5f9] px-3 py-2 text-xs text-slate-700 flex items-center justify-between">
-                        <span>Tahmini Kâr:</span>
+                        <span>{t("estimatedProfit")}:</span>
                         <strong className={profit >= 0 ? "text-emerald-700" : "text-red-600"}>
                           {formatPrice(profit)} (%{pct})
                         </strong>
@@ -1797,90 +1924,90 @@ export default function StokNetApp() {
             {/* STEP 6: SON KONTROL */}
             {step === 6 && (
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
-                <h1 className="text-lg font-bold text-[#1e4b75]">6. Son Kontrol</h1>
+                <h1 className="text-lg font-bold text-[#1e4b75]">{t("step6Title")}</h1>
 
                 {draft.editingId !== null && (
                   <div className="rounded-xl bg-[#fef7e0] border border-[#f5dfa0] px-3.5 py-2.5 flex items-center justify-between gap-2 text-sm text-amber-900">
-                    <span>Satır #{draft.editingId} düzenleniyor.</span>
+                    <span>{t("editingRowNotice", { id: draft.editingId })}</span>
                     <button
                       type="button"
                       onClick={handleCancelEdit}
                       className="px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer"
                     >
-                      Vazgeç
+                      {t("cancel")}
                     </button>
                   </div>
                 )}
 
-                <p className="text-xs text-slate-500">Düzeltmek için satıra dokunun.</p>
+                <p className="text-xs text-slate-500">{t("tapToEdit")}</p>
 
                 <div className="divide-y divide-slate-100">
                   {[
                     {
-                      label: "Barkod",
+                      label: t("barcodeLabel"),
                       value: draft.barkod
                         ? `${draft.barkod}${draft.barkodTipi === "sistem" ? " (sistem)" : ""}`
-                        : "Kaydedince sistem atayacak",
+                        : t("systemWillAssignSave"),
                       isEmpty: !draft.barkod,
                       targetStep: 1 as WizardStep,
                     },
                     {
-                      label: "Marka",
-                      value: draft.marka || "boş",
+                      label: t("brand"),
+                      value: draft.marka || t("empty"),
                       isEmpty: !draft.marka,
                       targetStep: 2 as WizardStep,
                     },
                     {
-                      label: "Ürün adı",
-                      value: draft.urunAdi || "boş",
+                      label: t("productName"),
+                      value: draft.urunAdi || t("empty"),
                       isEmpty: !draft.urunAdi,
                       targetStep: 2 as WizardStep,
                     },
                     {
-                      label: "Ölçü",
-                      value: draft.olcu || "boş",
+                      label: t("sizeSpec"),
+                      value: draft.olcu || t("empty"),
                       isEmpty: !draft.olcu,
                       targetStep: 2 as WizardStep,
                     },
                     {
-                      label: "Stok",
+                      label: t("stock"),
                       value: String(draft.stok),
                       isEmpty: false,
                       targetStep: 3 as WizardStep,
                     },
                     {
-                      label: "Kategori",
-                      value: draft.kategori || "boş",
+                      label: t("category"),
+                      value: draft.kategori || t("empty"),
                       isEmpty: !draft.kategori,
                       targetStep: 4 as WizardStep,
                     },
                     {
-                      label: "Ürün grubu",
-                      value: draft.urunGrubu || "boş",
+                      label: t("productGroup"),
+                      value: draft.urunGrubu || t("empty"),
                       isEmpty: !draft.urunGrubu,
                       targetStep: 4 as WizardStep,
                     },
                     {
-                      label: "Alış fiyatı",
+                      label: t("buyPrice"),
                       value:
                         parsePrice(draft.alisFiyati) !== null
                           ? formatPrice(parsePrice(draft.alisFiyati))
-                          : "boş",
+                          : t("empty"),
                       isEmpty: parsePrice(draft.alisFiyati) === null,
                       targetStep: 5 as WizardStep,
                     },
                     {
-                      label: "Satış fiyatı",
+                      label: t("sellPrice"),
                       value:
                         parsePrice(draft.satisFiyati) !== null
                           ? formatPrice(parsePrice(draft.satisFiyati))
-                          : "boş",
+                          : t("empty"),
                       isEmpty: parsePrice(draft.satisFiyati) === null,
                       targetStep: 5 as WizardStep,
                     },
                     {
-                      label: "Fotoğraf",
-                      value: draft.fotograf ? "Eklendi ✓" : "boş",
+                      label: t("photo"),
+                      value: draft.fotograf ? t("photoAdded") : t("empty"),
                       isEmpty: !draft.fotograf,
                       targetStep: 2 as WizardStep,
                     },

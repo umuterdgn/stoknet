@@ -19,6 +19,29 @@ export function generateEAN13(prefix: string, sequence: number): string {
 }
 
 /**
+ * Generates a unique 13-digit GS1 store-internal EAN-13 barcode that does not collide with existing barcodes.
+ */
+export function generateUniqueEAN13(
+  prefix: string,
+  startSequence: number,
+  existingBarcodes: Iterable<string>
+): string {
+  const existingSet = new Set<string>();
+  for (const b of existingBarcodes) {
+    if (b) existingSet.add(b.trim());
+  }
+  let seq = Math.max(1, startSequence);
+  let candidate = generateEAN13(prefix, seq);
+  let guard = 0;
+  while (existingSet.has(candidate) && guard < 10000) {
+    seq += 1;
+    guard += 1;
+    candidate = generateEAN13(prefix, seq);
+  }
+  return candidate;
+}
+
+/**
  * Extracts Google Spreadsheet ID from a full URL or returns the raw ID.
  */
 export function extractSheetId(input: string): string {
@@ -67,13 +90,40 @@ export function formatPrice(val: number | null | undefined): string {
 }
 
 /**
- * Parses Turkish or dot-decimal price input string to number | null.
+ * Parses Turkish ("1.250,50", "12,50") or standard dot-decimal ("1250.50", "12.5") price strings to number | null.
  */
 export function parsePrice(raw: string): number | null {
-  const cleaned = raw.trim().replace(/\./g, "").replace(",", ".");
+  const cleaned = raw.trim().replace(/[₺\s]/g, "").replace(/TL$/i, "");
   if (!cleaned) return null;
-  const num = Number(cleaned);
-  return isNaN(num) ? null : num;
+
+  const hasComma = cleaned.includes(",");
+  const hasDot = cleaned.includes(".");
+  let normalized = cleaned;
+
+  if (hasComma && hasDot) {
+    // Whichever separator appears last is the decimal separator
+    if (cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".")) {
+      normalized = cleaned.replace(/\./g, "").replace(",", ".");
+    } else {
+      normalized = cleaned.replace(/,/g, "");
+    }
+  } else if (hasComma) {
+    const parts = cleaned.split(",");
+    if (parts.length === 2) {
+      normalized = cleaned.replace(",", ".");
+    } else {
+      normalized = cleaned.replace(/,/g, "");
+    }
+  } else if (hasDot) {
+    // Pure Turkish thousands format like "1.250" or "12.500.000" -> remove dots;
+    // otherwise treat single dot as standard decimal (e.g. "12.5", "12.50")
+    if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+      normalized = cleaned.replace(/\./g, "");
+    }
+  }
+
+  const num = Number(normalized);
+  return isNaN(num) || !isFinite(num) ? null : num;
 }
 
 /**
@@ -164,7 +214,8 @@ export async function importFromExcel(
   file: File,
   startId: number,
   barcodePrefix: string,
-  userName: string
+  userName: string,
+  existingBarcodes: Iterable<string> = []
 ): Promise<ProductRecord[]> {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: "array" });
@@ -189,6 +240,7 @@ export async function importFromExcel(
   };
 
   const imported: ProductRecord[] = [];
+  const usedBarcodes = new Set<string>(existingBarcodes);
   let seq = startId;
 
   for (const row of rawRows) {
@@ -206,7 +258,10 @@ export async function importFromExcel(
     const satisRaw = pick(row, ["satış", "satis", "fiyat", "price", "sell"]);
 
     const hasBarcode = Boolean(barkodRaw);
-    const barkod = hasBarcode ? barkodRaw : generateEAN13(barcodePrefix || "290", seq + 300);
+    const barkod = hasBarcode
+      ? barkodRaw
+      : generateUniqueEAN13(barcodePrefix || "290", seq + 300, usedBarcodes);
+    usedBarcodes.add(barkod);
 
     imported.push({
       id: seq,

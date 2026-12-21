@@ -5,11 +5,11 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "StokNet - Donanım Envanter Takip",
     short_name: "StokNet",
     description: "Hırdavat ve donanım mağazası için mobil öncelikli hızlı stok ve envanter takip PWA'sı",
-    start_url: "/",
+    start_url: "/app",
     display: "standalone",
     orientation: "portrait",
-    background_color: "#000000",
-    theme_color: "#000000",
+    background_color: "#eff3f7",
+    theme_color: "#1e4b75",
     icons: [
       {
         src: "/icon-192.svg",

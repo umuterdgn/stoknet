@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useSyncExternalStore } from "react";
 import {
   TRANSLATIONS,
   type LanguagePref,
@@ -26,68 +26,88 @@ interface AppPreferencesContextValue {
 
 const AppPreferencesContext = createContext<AppPreferencesContextValue | null>(null);
 
+const emptySubscribe = () => () => {};
+
+function useIsHydrated(): boolean {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+}
+
 function detectBrowserLang(): ResolvedLang {
   if (typeof navigator === "undefined") return "tr";
   const navLang = (navigator.language || "tr").toLowerCase();
   return navLang.startsWith("tr") ? "tr" : "en";
 }
 
-function detectSystemTheme(): ResolvedTheme {
+function subscribeSystemTheme(callback: () => void): () => void {
+  if (typeof window === "undefined" || !window.matchMedia) return () => {};
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  mq.addEventListener("change", callback);
+  return () => mq.removeEventListener("change", callback);
+}
+
+function getSystemThemeSnapshot(): ResolvedTheme {
   if (typeof window === "undefined" || !window.matchMedia) return "light";
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+function readStoredTheme(): ThemePref {
+  if (typeof window === "undefined") return "system";
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "system" || saved === "light" || saved === "dark") return saved;
+  } catch {}
+  return "system";
+}
+
+function readStoredLang(): LanguagePref {
+  if (typeof window === "undefined") return "auto";
+  try {
+    const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+    if (saved === "auto" || saved === "tr" || saved === "en") return saved;
+  } catch {}
+  return "auto";
+}
+
 export function AppPreferencesProvider({ children }: { children: React.ReactNode }) {
-  const [themePref, setThemePrefState] = useState<ThemePref>("system");
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("light");
-  const [langPref, setLangPrefState] = useState<LanguagePref>("auto");
-  const [resolvedLang, setResolvedLang] = useState<ResolvedLang>("tr");
+  const hydrated = useIsHydrated();
+  const [themePrefState, setThemePrefState] = useState<ThemePref>(() => readStoredTheme());
+  const [langPrefState, setLangPrefState] = useState<LanguagePref>(() => readStoredLang());
 
-  // Load saved preferences on mount
+  const systemTheme = useSyncExternalStore<ResolvedTheme>(
+    subscribeSystemTheme,
+    getSystemThemeSnapshot,
+    () => "light"
+  );
+
+  // Use deterministic SSR defaults before hydration to avoid mismatches
+  const themePref: ThemePref = hydrated ? themePrefState : "system";
+  const langPref: LanguagePref = hydrated ? langPrefState : "auto";
+
+  const resolvedTheme: ResolvedTheme =
+    themePref === "system" ? systemTheme : themePref;
+  const resolvedLang: ResolvedLang =
+    !hydrated ? "tr" : langPref === "auto" ? detectBrowserLang() : langPref;
+
+  // Sync resolved theme to <html> element
   useEffect(() => {
-    try {
-      const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY) as ThemePref | null;
-      if (savedTheme === "system" || savedTheme === "light" || savedTheme === "dark") {
-        setThemePrefState(savedTheme);
-      }
-      const savedLang = window.localStorage.getItem(LANG_STORAGE_KEY) as LanguagePref | null;
-      if (savedLang === "auto" || savedLang === "tr" || savedLang === "en") {
-        setLangPrefState(savedLang);
-      }
-    } catch {}
-  }, []);
-
-  // Apply theme to <html> element and listen to OS theme changes when set to "system"
-  useEffect(() => {
-    const apply = () => {
-      const next: ResolvedTheme = themePref === "system" ? detectSystemTheme() : themePref;
-      setResolvedTheme(next);
-      const html = document.documentElement;
-      if (next === "dark") {
-        html.classList.add("dark");
-        html.style.colorScheme = "dark";
-      } else {
-        html.classList.remove("dark");
-        html.style.colorScheme = "light";
-      }
-    };
-
-    apply();
-
-    if (themePref === "system" && typeof window !== "undefined" && window.matchMedia) {
-      const mq = window.matchMedia("(prefers-color-scheme: dark)");
-      const handler = () => apply();
-      mq.addEventListener("change", handler);
-      return () => mq.removeEventListener("change", handler);
+    const html = document.documentElement;
+    if (resolvedTheme === "dark") {
+      html.classList.add("dark");
+      html.style.colorScheme = "dark";
+    } else {
+      html.classList.remove("dark");
+      html.style.colorScheme = "light";
     }
-  }, [themePref]);
+  }, [resolvedTheme]);
 
-  // Resolve language from preference or browser language
+  // Sync resolved language to <html lang="...">
   useEffect(() => {
-    const next: ResolvedLang = langPref === "auto" ? detectBrowserLang() : langPref;
-    setResolvedLang(next);
-    document.documentElement.lang = next;
-  }, [langPref]);
+    document.documentElement.lang = resolvedLang;
+  }, [resolvedLang]);
 
   const setThemePref = useCallback((pref: ThemePref) => {
     setThemePrefState(pref);

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   ShieldCheck,
@@ -54,7 +54,7 @@ import {
   formatDateTime,
   formatPrice,
   formatTime,
-  generateEAN13,
+  generateUniqueEAN13,
   parsePrice,
 } from "@/lib/barcode-utils";
 import { syncAllToSheets } from "@/actions/save-to-sheets";
@@ -67,10 +67,33 @@ interface EditProductModalState {
   record: ProductRecord | null; // null = create new
 }
 
+const emptySubscribe = () => () => {};
+
+function initSuperAdminState() {
+  if (typeof window === "undefined") {
+    return {
+      db: null as SaasDatabase | null,
+      authenticated: false,
+      announcement: "",
+    };
+  }
+  const loaded = loadSaasDb();
+  let authenticated = false;
+  try {
+    authenticated = window.sessionStorage.getItem("stoknet_sa_auth") === "1";
+  } catch {}
+  return {
+    db: loaded,
+    authenticated,
+    announcement: loaded.globalAnnouncement || "",
+  };
+}
+
 export default function SuperAdminPage() {
-  const [mounted, setMounted] = useState(false);
-  const [db, setDb] = useState<SaasDatabase | null>(null);
-  const [authenticated, setAuthenticated] = useState(false);
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const [initialAdmin] = useState(initSuperAdminState);
+  const [db, setDb] = useState<SaasDatabase | null>(initialAdmin.db);
+  const [authenticated, setAuthenticated] = useState(initialAdmin.authenticated);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
 
@@ -78,6 +101,7 @@ export default function SuperAdminPage() {
   const [toast, setToast] = useState<{ text: string; type: "success" | "error" | "info" } | null>(
     null
   );
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Tenants management state
   const [tenantSearch, setTenantSearch] = useState("");
@@ -115,36 +139,31 @@ export default function SuperAdminPage() {
   const [logTenantFilter, setLogTenantFilter] = useState<string>("all");
 
   // Platform settings inputs
-  const [announcementInput, setAnnouncementInput] = useState("");
+  const [announcementInput, setAnnouncementInput] = useState(initialAdmin.announcement);
   const [newAdminPin, setNewAdminPin] = useState("");
   const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = (text: string, type: "success" | "error" | "info" = "success") => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ text, type });
-    setTimeout(() => {
-      setToast((prev) => (prev?.text === text ? null : prev));
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
     }, 3200);
   };
 
   useEffect(() => {
-    const loaded = loadSaasDb();
-    setDb(loaded);
-    setAnnouncementInput(loaded.globalAnnouncement || "");
-    if (typeof window !== "undefined") {
-      if (window.sessionStorage.getItem("stoknet_sa_auth") === "1") {
-        setAuthenticated(true);
-      }
-    }
-    setMounted(true);
-
     const onStorage = (e: StorageEvent) => {
-      if (e.key === SAAS_DB_KEY) {
+      if (e.key === SAAS_DB_KEY || (e.key && e.key.startsWith("stoknet_tenant_db_"))) {
         const refreshed = loadSaasDb();
         setDb(refreshed);
       }
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   const commitDb = (
@@ -432,7 +451,11 @@ export default function SuperAdminPage() {
 
     const barkod =
       productForm.barkod.trim() ||
-      generateEAN13(tenant.settings.barkodOneki || "290", targetId + 300);
+      generateUniqueEAN13(
+        tenant.settings.barkodOneki || "290",
+        targetId + 300,
+        tenant.records.map((r) => r.barkod)
+      );
 
     const updatedRecord: ProductRecord = {
       id: targetId,
@@ -1249,6 +1272,15 @@ export default function SuperAdminPage() {
                         onClick={() => {
                           const ad = window.prompt("Yeni kullanıcı adı:");
                           if (!ad?.trim()) return;
+                          const cleanAd = ad.trim();
+                          if (
+                            selectedTenant.users.some(
+                              (u) => u.ad.toLocaleLowerCase("tr-TR") === cleanAd.toLocaleLowerCase("tr-TR")
+                            )
+                          ) {
+                            showToast(`"${cleanAd}" kullanıcı adı zaten mevcut.`, "error");
+                            return;
+                          }
                           const pin = window.prompt("PIN (min 4 hane):", "1234");
                           if (!pin || pin.trim().length < 4) return;
                           updateTenantField(
@@ -1259,16 +1291,16 @@ export default function SuperAdminPage() {
                                 ...t.users,
                                 {
                                   id: `u_${Date.now()}`,
-                                  ad: ad.trim(),
+                                  ad: cleanAd,
                                   pin: pin.trim(),
                                   rol: "Personel" as UserRole,
                                   aktif: true,
                                 },
                               ],
                             }),
-                            `Kullanıcı eklendi: ${ad.trim()}`
+                            `Kullanıcı eklendi: ${cleanAd}`
                           );
-                          showToast(`Kullanıcı eklendi: ${ad.trim()}`, "success");
+                          showToast(`Kullanıcı eklendi: ${cleanAd}`, "success");
                         }}
                         className="text-xs font-semibold text-[#1e4b75] hover:underline cursor-pointer"
                       >

@@ -12,9 +12,22 @@ export interface OcrResult {
 }
 
 const VISION_MODELS = [
-  "gemini-3.5-flash-lite",
-  "gemini-3.8-flash",
+  ...(process.env.GEMINI_VISION_MODEL ? [process.env.GEMINI_VISION_MODEL] : []),
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
 ];
+
+function extractMimeAndBase64(dataUrl: string): { mimeType: string; data: string } {
+  const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (match) {
+    return { mimeType: match[1], data: match[2] };
+  }
+  return {
+    mimeType: "image/jpeg",
+    data: dataUrl.replace(/^data:image\/[^;]+;base64,/, ""),
+  };
+}
 
 function extractJsonObject(text: string): Record<string, unknown> | null {
   const cleaned = text.replace(/```json/gi, "").replace(/```/g, "").trim();
@@ -53,7 +66,7 @@ export async function processImage(
   }
 
   const client = new GoogleGenAI({ apiKey });
-  const base64Data = base64Image.replace(/^data:image\/\w+;base64,/, "");
+  const { mimeType, data: base64Data } = extractMimeAndBase64(base64Image);
 
   const prompt = [
     "Sen uzman bir depo ve ürün etiket okuma asistanısın.",
@@ -79,7 +92,7 @@ export async function processImage(
           {
             inlineData: {
               data: base64Data,
-              mimeType: "image/jpeg",
+              mimeType,
             },
           },
         ],
@@ -138,7 +151,7 @@ export async function readBarcodeFromImage(
   }
 
   const client = new GoogleGenAI({ apiKey });
-  const base64Data = base64Image.replace(/^data:image\/\w+;base64,/, "");
+  const { mimeType, data: base64Data } = extractMimeAndBase64(base64Image);
   const prompt =
     'Bu fotoğraftaki barkod numarasını oku. Barkod yoksa boş string dön. Sadece JSON dön: {"barkod": ""}';
 
@@ -152,7 +165,7 @@ export async function readBarcodeFromImage(
         },
         contents: [
           prompt,
-          { inlineData: { data: base64Data, mimeType: "image/jpeg" } },
+          { inlineData: { data: base64Data, mimeType } },
         ],
       });
       const resAny = response as { text?: string | (() => string) };

@@ -161,7 +161,10 @@ export const TRANSLATIONS = {
     maintenanceTitle: "Sistem Bakım Modunda",
     maintenanceDesc: "StokNet SaaS platformu şu anda yönetici tarafından bakım moduna alınmıştır. Kısa süre içinde yeniden erişime açılacaktır.",
     suspendedTitle: "Firma Hesabı Askıya Alındı",
+    expiredTitle: "Abonelik Süresi Doldu",
+    expiredDesc: "çalışma alanının abonelik süresi dolmuştur. Devam etmek için sistem yöneticinizle iletişime geçin.",
     switchCompanyLogin: "Farklı Firma ile Giriş Yap",
+    adminOnlyNotice: "Bu bölüm yalnızca Yönetici rolündeki kullanıcılar tarafından değiştirilebilir.",
   },
   en: {
     // Common
@@ -322,7 +325,10 @@ export const TRANSLATIONS = {
     maintenanceTitle: "System Under Maintenance",
     maintenanceDesc: "StokNet SaaS is currently in maintenance mode. Service will resume shortly.",
     suspendedTitle: "Company Account Suspended",
+    expiredTitle: "Subscription Expired",
+    expiredDesc: "workspace subscription has expired. Contact your system administrator to renew access.",
     switchCompanyLogin: "Sign In with Another Company",
+    adminOnlyNotice: "Only Admin users can modify settings in this section.",
   },
 } as const;
 

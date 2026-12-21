@@ -8,14 +8,12 @@ import {
   FileSpreadsheet,
   Cloud,
   Tag,
-  QrCode,
   ShieldCheck,
   Check,
   X,
   ArrowRight,
   Sparkles,
   Zap,
-  Users,
   BookOpen,
   ChevronDown,
   Sun,
@@ -23,7 +21,6 @@ import {
   Monitor,
   Globe,
   Layers,
-  Clock,
 } from "lucide-react";
 import { useAppPreferences } from "@/lib/theme-lang";
 import { FAQ_ITEMS } from "@/lib/landing-data";

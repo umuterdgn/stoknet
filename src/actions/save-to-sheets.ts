@@ -77,7 +77,10 @@ async function getAuthorizedSheet(sheetIdOverride?: string, sheetName?: string) 
     );
   }
 
-  const privateKey = rawPrivateKey.replace(/\\n/g, "\n");
+  const privateKey = rawPrivateKey
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .replace(/\\n/g, "\n");
   const auth = new JWT({
     email: serviceAccountEmail,
     key: privateKey,

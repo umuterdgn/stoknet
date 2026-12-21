@@ -20,7 +20,6 @@ import { formatDateTime, formatTime } from "@/lib/barcode-utils";
 export const SAAS_DB_KEY = "stoknet_saas_registry_v2";
 export const LEGACY_SAAS_DB_KEY = "stoknet_saas_db_v1";
 export const CUSTOMER_SESSION_KEY = "stoknet_customer_session_v1";
-export const ACTIVE_TENANT_KEY = "stoknet_active_tenant_v1";
 
 export function getTenantDbKey(tenantId: string): string {
   return `stoknet_tenant_db_${tenantId}`;
@@ -86,6 +85,14 @@ export function addDaysISO(days: number): string {
   d.setDate(d.getDate() + days);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function isSubscriptionExpired(abonelikBitis: string): boolean {
+  if (!abonelikBitis || !/^\d{4}-\d{2}-\d{2}$/.test(abonelikBitis)) return false;
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return abonelikBitis < todayIso;
 }
 
 export function createInitialSaasDb(): SaasDatabase {
@@ -388,6 +395,13 @@ export function authenticateCustomer(
     return {
       ok: false,
       error: `${tenant.ad} hesabı şu anda askıya alınmıştır. Sistem yöneticinizle iletişime geçin.`,
+    };
+  }
+
+  if (isSubscriptionExpired(tenant.abonelikBitis)) {
+    return {
+      ok: false,
+      error: `${tenant.ad} aboneliğinin süresi (${tenant.abonelikBitis}) dolmuştur. Yenilemek için sistem yöneticinizle iletişime geçin.`,
     };
   }
 
