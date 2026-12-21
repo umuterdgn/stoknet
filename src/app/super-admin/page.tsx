@@ -582,9 +582,6 @@ export default function SuperAdminPage() {
                 placeholder="••••"
                 className="w-full h-12 px-4 rounded-xl border border-slate-300 bg-white text-center text-xl tracking-[0.4em] font-mono text-slate-900 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/20"
               />
-              <p className="text-[11px] text-slate-400 mt-1.5 text-center">
-                Varsayılan PIN: <strong className="font-mono text-slate-600">9999</strong>
-              </p>
             </div>
 
             {pinError && (
