@@ -29,6 +29,33 @@ function extractMimeAndBase64(dataUrl: string): { mimeType: string; data: string
   };
 }
 
+function createGenAiClient(rawKey: string): GoogleGenAI {
+  const apiKey = rawKey.trim().replace(/^["']|["']$/g, "");
+  const isVertexExpressKey = apiKey.startsWith("AQ.");
+  return new GoogleGenAI(
+    isVertexExpressKey
+      ? { vertexai: true, apiKey }
+      : { apiKey }
+  );
+}
+
+function buildImageContents(prompt: string, base64Data: string, mimeType: string) {
+  return [
+    {
+      role: "user",
+      parts: [
+        { text: prompt },
+        {
+          inlineData: {
+            data: base64Data,
+            mimeType,
+          },
+        },
+      ],
+    },
+  ];
+}
+
 function extractJsonObject(text: string): Record<string, unknown> | null {
   const cleaned = text.replace(/```json/gi, "").replace(/```/g, "").trim();
   try {
@@ -65,7 +92,7 @@ export async function processImage(
     };
   }
 
-  const client = new GoogleGenAI({ apiKey });
+  const client = createGenAiClient(apiKey);
   const { mimeType, data: base64Data } = extractMimeAndBase64(base64Image);
 
   const prompt = [
@@ -87,15 +114,7 @@ export async function processImage(
           responseMimeType: "application/json",
           temperature: 0.1,
         },
-        contents: [
-          prompt,
-          {
-            inlineData: {
-              data: base64Data,
-              mimeType,
-            },
-          },
-        ],
+        contents: buildImageContents(prompt, base64Data, mimeType),
       });
 
       const resAny = response as { text?: string | (() => string) };
@@ -150,7 +169,7 @@ export async function readBarcodeFromImage(
     return { success: false, barkod: "", error: "GEMINI_API_KEY tanımlı değil." };
   }
 
-  const client = new GoogleGenAI({ apiKey });
+  const client = createGenAiClient(apiKey);
   const { mimeType, data: base64Data } = extractMimeAndBase64(base64Image);
   const prompt =
     'Bu fotoğraftaki barkod numarasını oku. Barkod yoksa boş string dön. Sadece JSON dön: {"barkod": ""}';
@@ -163,10 +182,7 @@ export async function readBarcodeFromImage(
           responseMimeType: "application/json",
           temperature: 0.1,
         },
-        contents: [
-          prompt,
-          { inlineData: { data: base64Data, mimeType } },
-        ],
+        contents: buildImageContents(prompt, base64Data, mimeType),
       });
       const resAny = response as { text?: string | (() => string) };
       const responseText = typeof resAny?.text === "function" ? resAny.text() : resAny?.text;

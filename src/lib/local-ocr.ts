@@ -193,23 +193,35 @@ export function parseHardwareLabel(
     }
   }
 
-  // Filter out pure barcode/number lines for title extraction
+  // Filter out pure barcode/number lines and noisy OCR garbage fragments
+  const isCleanWord = (w: string) => /^[a-zA-ZçğıöşüÇĞİÖŞÜ0-9+\-/.]{2,}$/.test(w);
   const textLines = cleanedLines.filter((line) => {
     const digitsOnly = line.replace(/\D/g, "");
     if (digitsOnly.length >= 7 && digitsOnly.length / line.length > 0.7) return false;
-    return /[a-zA-ZçğıöşüÇĞİÖŞÜ]{2,}/.test(line);
+    const alphaChars = (line.match(/[a-zA-ZçğıöşüÇĞİÖŞÜ]/g) || []).length;
+    if (alphaChars < 3) return false;
+    // Reject lines where more than half of tokens are 1-char noise like "kel y" or "a b c"
+    const tokens = line.split(/\s+/).filter(Boolean);
+    const shortTokens = tokens.filter((t) => t.replace(/[^a-zA-ZçğıöşüÇĞİÖŞÜ0-9]/g, "").length <= 1);
+    if (tokens.length >= 2 && shortTokens.length / tokens.length >= 0.5) return false;
+    return /[a-zA-ZçğıöşüÇĞİÖŞÜ]{3,}/.test(line);
   });
 
-  // Priority B: Heuristic — first short clean line (1–2 words) if no dictionary brand matched
+  // Priority B: Heuristic — only accept a clean, solid brand-like word (min 3 letters, no 1-char stray fragments)
   let brandLineIndex = -1;
   if (!marka && textLines.length > 0) {
     const firstLine = textLines[0];
-    const words = firstLine.split(/\s+/).filter((w) => /[a-zA-ZçğıöşüÇĞİÖŞÜ]/.test(w));
-    if (words.length >= 1 && words.length <= 2 && firstLine.length <= 22) {
-      marka = toTitleCase(firstLine);
+    const words = firstLine.split(/\s+/).filter(isCleanWord);
+    const alphaWords = words.filter((w) => /[a-zA-ZçğıöşüÇĞİÖŞÜ]{3,}/.test(w));
+    if (
+      alphaWords.length >= 1 &&
+      words.length <= 2 &&
+      alphaWords.length === words.length &&
+      firstLine.length >= 3 &&
+      firstLine.length <= 22
+    ) {
+      marka = toTitleCase(words.join(" "));
       brandLineIndex = 0;
-    } else if (words.length > 2) {
-      marka = toTitleCase(words[0]);
     }
   }
 
@@ -258,7 +270,7 @@ export async function scanLabelLocally(
     const worker = await getOcrWorker();
     const { data } = await worker.recognize(prepared);
     const confidence = typeof data?.confidence === "number" ? data.confidence : 0;
-    const rawText = confidence >= 55 ? data?.text || "" : "";
+    const rawText = confidence >= 65 ? data?.text || "" : "";
     onProgress?.(100, "Tamamlandı!");
     if (!rawText.trim()) {
       return { marka: "", urunAdi: "", olcu: "", barkod: "", rawText: "" };
