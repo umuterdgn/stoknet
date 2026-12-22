@@ -66,7 +66,7 @@ import {
   parsePrice,
 } from "@/lib/barcode-utils";
 import { scanBarcodeLocally, scanLabelLocally } from "@/lib/local-ocr";
-import { processImage, readBarcodeFromImage } from "@/actions/process-image";
+import { parseLabelTextWithAi, processImage, readBarcodeFromImage } from "@/actions/process-image";
 import { useAppPreferences } from "@/lib/theme-lang";
 import {
   checkSheetsConfig,
@@ -496,21 +496,21 @@ export default function StokNetApp() {
     }
   };
 
-  // STEP 2: Hybrid Smart Vision OCR (Fast Gemini Vision primary -> clean center-cropped local OCR fallback)
+  // STEP 2: Blended Tesseract + AI Hybrid OCR
+  // 1) Free local Tesseract OCR runs first (zero API cost if brand & product are cleanly read)
+  // 2) If Tesseract got raw text but fields are incomplete, cheap text-only AI cleans it (~10x cheaper)
+  // 3) If still missing (curved/shiny 3D box), Vision AI reads the image directly
   const runProductLabelOcr = async (imageDataUrl: string) => {
     setIsOcrLoading(true);
     setOcrPreviewImage(imageDataUrl);
-    setOcrProgress(15);
+    setOcrProgress(12);
     setOcrMessage(t("ocrPreparing"));
 
     try {
       const [ocrImg, thumb] = await Promise.all([
-        compressImage(imageDataUrl, 900, 675, 0.75),
+        compressImage(imageDataUrl, 900, 675, 0.78),
         compressImage(imageDataUrl, 480, 360, 0.5),
       ]);
-
-      setOcrProgress(38);
-      setOcrMessage(t("ocrUploading"));
 
       let marka = "";
       let urunAdi = "";
@@ -518,53 +518,93 @@ export default function StokNetApp() {
       let barkod = "";
       let usedSource: "ai" | "local" | "none" = "none";
 
-      // 1. Primary: Fast Vision AI if monthly AI OCR quota allows
-      if (hasAiOcrQuota) {
-        try {
-          setOcrProgress(55);
-          setOcrMessage(t("ocrAnalyzing"));
-          const aiRes = await Promise.race([
-            processImage(ocrImg),
-            new Promise<{ success: false; marka: string; urunAdi: string; olcu: string; barkod: string }>(
-              (resolve) =>
-                setTimeout(
-                  () => resolve({ success: false, marka: "", urunAdi: "", olcu: "", barkod: "" }),
-                  18000
-                )
-            ),
-          ]);
+      // Stage 1: Free local Tesseract OCR first
+      setOcrProgress(28);
+      setOcrMessage(t("ocrFallback"));
+      const localRes = await scanLabelLocally(ocrImg, records, (pct) => {
+        setOcrProgress(Math.max(28, Math.min(62, Math.round(28 + pct * 0.34))));
+      });
 
-          if (aiRes.success && (aiRes.marka || aiRes.urunAdi || aiRes.olcu || aiRes.barkod)) {
-            marka = aiRes.marka;
-            urunAdi = aiRes.urunAdi;
-            olcu = aiRes.olcu;
-            barkod = aiRes.barkod;
-            usedSource = "ai";
-          }
-        } catch {
-          // Fallback to local OCR below
-        }
+      marka = localRes.marka;
+      urunAdi = localRes.urunAdi;
+      olcu = localRes.olcu;
+      barkod = localRes.barkod;
+      if (marka || urunAdi || olcu || barkod) {
+        usedSource = "local";
       }
 
-      // 2. Automatic Offline / Zero-Cost Fallback: Confidence-filtered center-cropped local OCR
-      if (usedSource === "none") {
-        setOcrProgress(75);
-        setOcrMessage(t("ocrFallback"));
-        const localRes = await scanLabelLocally(ocrImg, records, (pct) => {
-          setOcrProgress(Math.max(75, Math.min(96, pct)));
-        });
-        if (localRes.marka || localRes.urunAdi || localRes.olcu || localRes.barkod) {
-          marka = localRes.marka;
-          urunAdi = localRes.urunAdi;
-          olcu = localRes.olcu;
-          barkod = localRes.barkod;
-          usedSource = "local";
+      const localLooksComplete = Boolean(marka && urunAdi && urunAdi.length >= 4);
+
+      // Stage 2: Blended AI refinement (only if local OCR was incomplete & monthly AI quota allows)
+      if (!localLooksComplete && hasAiOcrQuota) {
+        let aiFilled = false;
+
+        // 2a) Ultra-cheap text-only AI refinement on Tesseract's raw text
+        let aiBlocked = false;
+        if (localRes.rawText && localRes.rawText.length >= 6) {
+          try {
+            setOcrProgress(72);
+            setOcrMessage(t("ocrAnalyzing"));
+            const txtRes = await Promise.race([
+              parseLabelTextWithAi(localRes.rawText),
+              new Promise<{ success: false; marka: string; urunAdi: string; olcu: string; barkod: string; error?: string }>(
+                (resolve) =>
+                  setTimeout(
+                    () => resolve({ success: false, marka: "", urunAdi: "", olcu: "", barkod: "" }),
+                    10000
+                  )
+              ),
+            ]);
+            if (txtRes.success && (txtRes.marka || txtRes.urunAdi || txtRes.olcu || txtRes.barkod)) {
+              marka = txtRes.marka || marka;
+              urunAdi = txtRes.urunAdi || urunAdi;
+              olcu = txtRes.olcu || olcu;
+              barkod = txtRes.barkod || barkod;
+              usedSource = "ai";
+              aiFilled = Boolean(marka && urunAdi);
+            } else if (
+              txtRes.error &&
+              /PERMISSION_DENIED|API_KEY_INVALID|SERVICE_DISABLED|403|401/i.test(txtRes.error)
+            ) {
+              aiBlocked = true;
+            }
+          } catch {
+            // Continue to Vision AI fallback
+          }
+        }
+
+        // 2b) Vision AI direct image read if text-only AI didn't fully resolve brand + product
+        if (!aiFilled && !aiBlocked) {
+          try {
+            setOcrProgress(84);
+            setOcrMessage(t("ocrAnalyzing"));
+            const aiRes = await Promise.race([
+              processImage(ocrImg),
+              new Promise<{ success: false; marka: string; urunAdi: string; olcu: string; barkod: string }>(
+                (resolve) =>
+                  setTimeout(
+                    () => resolve({ success: false, marka: "", urunAdi: "", olcu: "", barkod: "" }),
+                    16000
+                  )
+              ),
+            ]);
+
+            if (aiRes.success && (aiRes.marka || aiRes.urunAdi || aiRes.olcu || aiRes.barkod)) {
+              marka = aiRes.marka || marka;
+              urunAdi = aiRes.urunAdi || urunAdi;
+              olcu = aiRes.olcu || olcu;
+              barkod = aiRes.barkod || barkod;
+              usedSource = "ai";
+            }
+          } catch {
+            // Keep local Tesseract result if available
+          }
         }
       }
 
       setOcrProgress(100);
       logOcrUsage(
-        `${usedSource === "ai" ? "Vision AI" : "Yerel OCR"}: ${marka} ${urunAdi}`.trim() || "Tarama",
+        `${usedSource === "ai" ? "Tesseract+AI" : "Tesseract OCR"}: ${marka} ${urunAdi}`.trim() || "Tarama",
         usedSource === "ai"
       );
 

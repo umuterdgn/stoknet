@@ -67,11 +67,11 @@ function preprocessForOcr(imageSrc: string): Promise<string> {
   return new Promise((resolve) => {
     const img = new window.Image();
     img.onload = () => {
-      // Crop center 76% region matching the yellow dashed guide frame
-      const sx = Math.round(img.width * 0.12);
-      const sy = Math.round(img.height * 0.12);
-      const sw = Math.round(img.width * 0.76);
-      const sh = Math.round(img.height * 0.76);
+      // Crop center 84% region matching the yellow dashed guide frame without clipping top brands
+      const sx = Math.round(img.width * 0.08);
+      const sy = Math.round(img.height * 0.08);
+      const sw = Math.round(img.width * 0.84);
+      const sh = Math.round(img.height * 0.84);
 
       const MAX_W = 1000;
       const MAX_H = 1000;
@@ -269,8 +269,42 @@ export async function scanLabelLocally(
     const prepared = await preprocessForOcr(imageSrc);
     const worker = await getOcrWorker();
     const { data } = await worker.recognize(prepared);
-    const confidence = typeof data?.confidence === "number" ? data.confidence : 0;
-    const rawText = confidence >= 65 ? data?.text || "" : "";
+
+    // Filter at word/line level so high-confidence product text is kept while low-confidence background noise (e.g. "kel y") is dropped
+    type TessWord = { text?: string; confidence?: number };
+    type TessLine = { text?: string; confidence?: number; words?: TessWord[] };
+    const lines: TessLine[] = Array.isArray(data?.lines) ? data.lines : [];
+
+    let rawText = "";
+    if (lines.length > 0) {
+      const keptLines: string[] = [];
+      for (const line of lines) {
+        if (Array.isArray(line.words) && line.words.length > 0) {
+          const goodWords = line.words
+            .filter((w) => {
+              const txt = (w.text || "").trim();
+              const conf = typeof w.confidence === "number" ? w.confidence : 0;
+              // Keep numeric/measurement tokens at >=45% and text tokens at >=52%
+              const isNumOrSpec = /\d/.test(txt);
+              return txt.length >= 2 && conf >= (isNumOrSpec ? 45 : 52);
+            })
+            .map((w) => (w.text || "").trim());
+          if (goodWords.length > 0) {
+            keptLines.push(goodWords.join(" "));
+          }
+        } else if ((line.confidence ?? 0) >= 52 && line.text?.trim()) {
+          keptLines.push(line.text.trim());
+        }
+      }
+      rawText = keptLines.join("\n");
+    }
+
+    // Fallback to full text if line/word metadata wasn't populated and overall confidence is reasonable
+    if (!rawText.trim()) {
+      const confidence = typeof data?.confidence === "number" ? data.confidence : 0;
+      rawText = confidence >= 42 ? data?.text || "" : "";
+    }
+
     onProgress?.(100, "Tamamlandı!");
     if (!rawText.trim()) {
       return { marka: "", urunAdi: "", olcu: "", barkod: "", rawText: "" };
