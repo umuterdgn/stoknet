@@ -268,41 +268,54 @@ export async function scanLabelLocally(
     onProgress?.(5, "Görüntü netleştiriliyor...");
     const prepared = await preprocessForOcr(imageSrc);
     const worker = await getOcrWorker();
-    const { data } = await worker.recognize(prepared);
+    const { data } = await worker.recognize(prepared, {}, { blocks: true });
 
-    // Filter at word/line level so high-confidence product text is kept while low-confidence background noise (e.g. "kel y") is dropped
+    // Tesseract.js v7 nests lines & words under data.blocks[].paragraphs[].lines[].words[]
     type TessWord = { text?: string; confidence?: number };
     type TessLine = { text?: string; confidence?: number; words?: TessWord[] };
-    const lines: TessLine[] = Array.isArray(data?.lines) ? data.lines : [];
+    type TessParagraph = { lines?: TessLine[] };
+    type TessBlock = { paragraphs?: TessParagraph[] };
+
+    const extractedLines: TessLine[] = [];
+    if (Array.isArray(data?.blocks)) {
+      for (const block of data.blocks as TessBlock[]) {
+        for (const para of block.paragraphs || []) {
+          for (const line of para.lines || []) {
+            extractedLines.push(line);
+          }
+        }
+      }
+    } else if (Array.isArray(data?.lines)) {
+      extractedLines.push(...(data.lines as TessLine[]));
+    }
 
     let rawText = "";
-    if (lines.length > 0) {
+    if (extractedLines.length > 0) {
       const keptLines: string[] = [];
-      for (const line of lines) {
+      for (const line of extractedLines) {
         if (Array.isArray(line.words) && line.words.length > 0) {
           const goodWords = line.words
             .filter((w) => {
               const txt = (w.text || "").trim();
               const conf = typeof w.confidence === "number" ? w.confidence : 0;
-              // Keep numeric/measurement tokens at >=45% and text tokens at >=52%
               const isNumOrSpec = /\d/.test(txt);
-              return txt.length >= 2 && conf >= (isNumOrSpec ? 45 : 52);
+              return txt.length >= 2 && conf >= (isNumOrSpec ? 38 : 45);
             })
             .map((w) => (w.text || "").trim());
           if (goodWords.length > 0) {
             keptLines.push(goodWords.join(" "));
           }
-        } else if ((line.confidence ?? 0) >= 52 && line.text?.trim()) {
+        } else if ((line.confidence ?? 0) >= 45 && line.text?.trim()) {
           keptLines.push(line.text.trim());
         }
       }
       rawText = keptLines.join("\n");
     }
 
-    // Fallback to full text if line/word metadata wasn't populated and overall confidence is reasonable
+    // Fallback to full text if structured blocks were empty and overall confidence is usable
     if (!rawText.trim()) {
       const confidence = typeof data?.confidence === "number" ? data.confidence : 0;
-      rawText = confidence >= 42 ? data?.text || "" : "";
+      rawText = confidence >= 25 ? data?.text || "" : "";
     }
 
     onProgress?.(100, "Tamamlandı!");

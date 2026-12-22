@@ -13,9 +13,8 @@ export interface OcrResult {
 
 const VISION_MODELS = [
   ...(process.env.GEMINI_VISION_MODEL ? [process.env.GEMINI_VISION_MODEL] : []),
-  "gemini-2.5-flash-lite",
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
 ];
 
 function extractMimeAndBase64(dataUrl: string): { mimeType: string; data: string } {
@@ -31,12 +30,7 @@ function extractMimeAndBase64(dataUrl: string): { mimeType: string; data: string
 
 function createGenAiClient(rawKey: string): GoogleGenAI {
   const apiKey = rawKey.trim().replace(/^["']|["']$/g, "");
-  const isVertexExpressKey = apiKey.startsWith("AQ.");
-  return new GoogleGenAI(
-    isVertexExpressKey
-      ? { vertexai: true, apiKey }
-      : { apiKey }
-  );
+  return new GoogleGenAI({ apiKey });
 }
 
 function buildImageContents(prompt: string, base64Data: string, mimeType: string) {
