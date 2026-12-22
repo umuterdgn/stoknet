@@ -8,6 +8,8 @@ import { useAppPreferences } from "@/lib/theme-lang";
 
 interface RecordsTabProps {
   records: ProductRecord[];
+  isDemoMode?: boolean;
+  onDemoBlocked?: (reason: string) => void;
   onExportExcel: (filtered: ProductRecord[]) => void;
   onImportExcel: (file: File) => void;
   onPrintLabels: (items: ProductRecord[]) => void;
@@ -17,6 +19,8 @@ interface RecordsTabProps {
 
 export function RecordsTab({
   records,
+  isDemoMode = false,
+  onDemoBlocked,
   onExportExcel,
   onImportExcel,
   onPrintLabels,
@@ -69,7 +73,13 @@ export function RecordsTab({
         <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
-            onClick={() => excelInputRef.current?.click()}
+            onClick={() => {
+              if (isDemoMode && onDemoBlocked) {
+                onDemoBlocked("Excel dosyasından ürün yüklemek için ücretsiz hesabınızı oluşturun.");
+                return;
+              }
+              excelInputRef.current?.click();
+            }}
             className="h-10 px-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5 text-[#1e4b75]" />

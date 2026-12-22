@@ -82,10 +82,10 @@ export default function RehberPage() {
             </Link>
           </div>
           <Link
-            href="/app"
+            href="/login"
             className="h-9 px-4 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-bold inline-flex items-center gap-1.5"
           >
-            Uygulamayı Aç
+            Giriş Yap
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -336,10 +336,10 @@ export default function RehberPage() {
               StokNet&apos;i kendi telefonunuzda hemen test etmek ister misiniz?
             </p>
             <Link
-              href="/app"
+              href="/app?demo=1"
               className="h-11 px-6 rounded-xl bg-[#1f8f45] hover:bg-[#187638] text-white font-bold text-sm inline-flex items-center gap-2"
             >
-              Ücretsiz Denemeyi Başlat
+              Canlı Demoyu Başlat
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

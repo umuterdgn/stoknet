@@ -1,0 +1,23 @@
+# StokNet — Mobil Stok Sayımı, Barkod, Yapay Zeka OCR & Google E-Tablolar SaaS
+
+> El terminali olmadan cep telefonuyla 3 saniyede stok girişi, hibrit Tesseract + Vision AI etiket okuma (OCR), GS1 (290) barkod üretimi, tek tıkla Excel (.xlsx) içe/dışa aktarma, canlı Google E-Tablolar senkronizasyonu ve taranabilir Etiket PDF yazdırma sunan çok kiracılı (Multi-Tenant) stok takip SaaS platformu.
+
+## Temel Yetenekler
+- **Telefonla Barkod Okuma & GS1 (290) Üretme:** iOS ve Android tarayıcılardan canlı barkod tarama; barkodsuz ürünlere geçerli 13 haneli EAN-13 barkod üretimi.
+- **Hibrit Tesseract + Vision AI OCR:** Ürün kutusundan/etiketinden marka, ürün adı, ölçü/ebat ve barkod numarasını otomatik okuma.
+- **Excel (.xlsx) & Canlı Google E-Tablolar:** Mevcut Excel listelerini içe aktarma, tek tıkla dışa aktarma ve Google E-Tablolar ile canlı çift yönlü kayıt/güncelleme/silme senkronizasyonu.
+- **Taranabilir Barkod Etiket PDF:** EAN-13 ve Code-128 formatında tekil veya toplu raf/ürün etiketi yazdırma.
+- **Çoklu Firma (Multi-Tenant) & Rol Yetkilendirme:** Firma bazlı izole veritabanı, Yönetici/Personel PIN girişi, QR kod ile hızlı ekip katılımı ve denetim logları.
+
+## Hedef Sektörler
+Hırdavat ve nalburiye, elektrik ve aydınlatma toptancıları, yapı marketler, oto yedek parça, su ve sıhhi tesisat, e-ticaret depoları, boya/kimyasal bayileri, tarım-bahçe ekipmanları, mobilya aksesuarları, kombi/HVAC yedek parça, kırtasiye, medikal, tekstil aksesuarı, toptan gıda ve endüstriyel rulman/pnömatik depoları.
+
+## Ana Sayfalar
+- Ana Sayfa: /
+- Canlı Demo (Kayıtsız Test): /app?demo=1
+- Giriş Yap & Ücretsiz Kayıt Ol: /login
+- Stok Yönetimi Rehberi: /rehber
+- Blog (105+ Kapsamlı Stok & Depo Rehberi): /blog
+- Haber Bülteni Arşivi (105+ Haftalık Sayı): /bulten
+- Sık Sorulan Sorular (SSS): /sss
+- Site Haritası: /sitemap.xml

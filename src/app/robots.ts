@@ -6,12 +6,12 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/rehber", "/app"],
+        allow: ["/", "/rehber", "/blog", "/bulten", "/sss", "/login", "/app", "/llms.txt"],
         disallow: ["/super-admin", "/api/"],
       },
       {
         userAgent: ["GPTBot", "OAI-SearchBot", "PerplexityBot", "ClaudeBot", "Google-Extended"],
-        allow: ["/", "/rehber"],
+        allow: ["/", "/rehber", "/blog", "/bulten", "/sss", "/llms.txt"],
         disallow: ["/super-admin"],
       },
     ],

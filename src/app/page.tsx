@@ -75,8 +75,22 @@ export default function HomePage() {
     ],
   };
 
+  const organizationSchema = {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: "StokNet",
+    url: SITE_URL,
+    logo: `${SITE_URL}/icon-512.svg`,
+    description:
+      "El terminali olmadan cep telefonuyla 3 saniyede stok sayımı, GS1 barkod üretimi, yapay zeka OCR ve Google E-Tablolar senkronizasyonu sunan çok kiracılı SaaS platformu.",
+  };
+
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationSchema) }}
+      />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareSchema) }}

@@ -29,6 +29,8 @@ import {
   Lock,
   Wrench,
   LogOut,
+  Sparkles,
+  UserPlus,
 } from "lucide-react";
 
 import {
@@ -46,6 +48,7 @@ import type { SaasDatabase, Tenant } from "@/types/saas";
 import {
   SAAS_DB_KEY,
   clearCustomerSession,
+  createDemoTenant,
   getTenantDbKey,
   isSubscriptionExpired,
   loadCustomerSession,
@@ -102,6 +105,8 @@ function initClientAppState() {
       activeTenantId: "",
       activeUserId: "",
       isLoggedIn: false,
+      isDemoMode: false,
+      demoTenant: null as Tenant | null,
       urlTenantSlug: "",
       appOrigin: "http://localhost:3000",
     };
@@ -110,6 +115,21 @@ function initClientAppState() {
   const appOrigin = window.location.origin;
   const params = new URLSearchParams(window.location.search);
   const slugParam = params.get("tenant") || "";
+  const isDemoMode = params.get("demo") === "1";
+
+  if (isDemoMode) {
+    const demo = createDemoTenant();
+    return {
+      db: loaded,
+      activeTenantId: demo.id,
+      activeUserId: demo.users[0].id,
+      isLoggedIn: true,
+      isDemoMode: true,
+      demoTenant: demo,
+      urlTenantSlug: "",
+      appOrigin,
+    };
+  }
 
   let activeTenantId = "";
   let activeUserId = "";
@@ -138,6 +158,8 @@ function initClientAppState() {
     activeTenantId,
     activeUserId,
     isLoggedIn,
+    isDemoMode: false,
+    demoTenant: null as Tenant | null,
     urlTenantSlug: slugParam,
     appOrigin,
   };
@@ -155,6 +177,9 @@ export default function StokNetApp() {
   const [activeTenantId, setActiveTenantId] = useState<string>(initialClient.activeTenantId);
   const [activeUserId, setActiveUserId] = useState<string>(initialClient.activeUserId);
   const [isLoggedIn, setIsLoggedIn] = useState(initialClient.isLoggedIn);
+  const [isDemoMode, setIsDemoMode] = useState(initialClient.isDemoMode);
+  const [demoTenant, setDemoTenant] = useState<Tenant | null>(initialClient.demoTenant);
+  const [demoPromptReason, setDemoPromptReason] = useState<string | null>(null);
   const [urlTenantSlug] = useState(initialClient.urlTenantSlug);
 
   // Wizard draft
@@ -216,9 +241,10 @@ export default function StokNetApp() {
   }, []);
 
   const activeTenant: Tenant | null = useMemo(() => {
+    if (isDemoMode && demoTenant) return demoTenant;
     if (!db || db.tenants.length === 0) return null;
     return db.tenants.find((t) => t.id === activeTenantId) || db.tenants[0];
-  }, [db, activeTenantId]);
+  }, [isDemoMode, demoTenant, db, activeTenantId]);
 
   const activeUser: UserItem = useMemo(() => {
     if (!activeTenant) return DEFAULT_USERS[0];
@@ -235,6 +261,10 @@ export default function StokNetApp() {
       updater: (tenant: Tenant) => Tenant,
       globalLog?: { islem: string; detay: string; hedefId?: number }
     ) => {
+      if (isDemoMode) {
+        setDemoTenant((prev) => (prev ? updater(prev) : prev));
+        return;
+      }
       setDb((prev) => {
         if (!prev || !activeTenant) return prev;
         const updatedTenants = prev.tenants.map((t) =>
@@ -261,7 +291,16 @@ export default function StokNetApp() {
         return nextDb;
       });
     },
-    [activeTenant, activeUser.ad]
+    [isDemoMode, activeTenant, activeUser.ad]
+  );
+
+  const requireRegisteredAccount = useCallback(
+    (reason: string): boolean => {
+      if (!isDemoMode) return false;
+      setDemoPromptReason(reason);
+      return true;
+    },
+    [isDemoMode]
   );
 
   const records = useMemo(() => activeTenant?.records || [], [activeTenant]);
@@ -689,6 +728,7 @@ export default function StokNetApp() {
   );
 
   const handleAddCategory = () => {
+    if (requireRegisteredAccount("Yeni kategori eklemek için ücretsiz hesabınızı oluşturun.")) return;
     const name = window.prompt("Yeni kategori adı:");
     if (!name || !name.trim()) return;
     const clean = name.trim();
@@ -707,6 +747,7 @@ export default function StokNetApp() {
   };
 
   const handleAddGroupToCategory = (catId: string) => {
+    if (requireRegisteredAccount("Yeni ürün grubu eklemek için ücretsiz hesabınızı oluşturun.")) return;
     const target = categories.find((c) => c.id === catId);
     if (!target) return;
     const groupName = window.prompt(`"${target.ad}" kategorisine yeni ürün grubu:`);
@@ -727,6 +768,7 @@ export default function StokNetApp() {
   };
 
   const handleRenameCategory = (catId: string) => {
+    if (requireRegisteredAccount("Kategorileri düzenlemek için ücretsiz hesabınızı oluşturun.")) return;
     const target = categories.find((c) => c.id === catId);
     if (!target) return;
     const nextName = window.prompt("Kategori adını düzenle:", target.ad);
@@ -745,7 +787,26 @@ export default function StokNetApp() {
     }
   };
 
+  const handleDeleteCategory = (catId: string) => {
+    if (requireRegisteredAccount("Kategorileri silmek için ücretsiz hesabınızı oluşturun.")) return;
+    const target = categories.find((c) => c.id === catId);
+    if (!target) return;
+    const ok = window.confirm(
+      `"${target.ad}" kategorisi ve altındaki ${target.gruplar.length} grup silinsin mi?`
+    );
+    if (!ok) return;
+    mutateTenant((t) => ({
+      ...t,
+      categories: t.categories.filter((c) => c.id !== catId),
+    }));
+    if (draft.kategori === target.ad) {
+      setDraft((prev) => ({ ...prev, kategori: "", urunGrubu: "" }));
+    }
+    showToast(`Kategori silindi: ${target.ad}`, "info");
+  };
+
   const handleRenameGroup = (catId: string, oldGroup: string) => {
+    if (requireRegisteredAccount("Ürün gruplarını düzenlemek için ücretsiz hesabınızı oluşturun.")) return;
     const target = categories.find((c) => c.id === catId);
     const nextName = window.prompt("Grup adını düzenle:", oldGroup);
     if (!nextName || !nextName.trim()) return;
@@ -767,6 +828,26 @@ export default function StokNetApp() {
     if (draft.urunGrubu === oldGroup) {
       setDraft((prev) => ({ ...prev, urunGrubu: clean }));
     }
+  };
+
+  const handleDeleteGroup = (catId: string, groupName: string) => {
+    if (requireRegisteredAccount("Ürün gruplarını silmek için ücretsiz hesabınızı oluşturun.")) return;
+    const target = categories.find((c) => c.id === catId);
+    if (!target) return;
+    const ok = window.confirm(`"${target.ad}" içindeki "${groupName}" grubu silinsin mi?`);
+    if (!ok) return;
+    mutateTenant((t) => ({
+      ...t,
+      categories: t.categories.map((c) =>
+        c.id === catId
+          ? { ...c, gruplar: c.gruplar.filter((g) => g !== groupName) }
+          : c
+      ),
+    }));
+    if (draft.kategori === target.ad && draft.urunGrubu === groupName) {
+      setDraft((prev) => ({ ...prev, urunGrubu: "" }));
+    }
+    showToast(`Grup silindi: ${groupName}`, "info");
   };
 
   // STEP 6: Final Save (Enforces SaaS product limit + Auto Google Sheets Sync)
@@ -842,10 +923,11 @@ export default function StokNetApp() {
       }
     );
 
-    // Sync with Google Sheets automatically if enabled in tenant plan & configured
+    // Sync with Google Sheets automatically if enabled in tenant plan & configured (disabled in demo mode)
     const targetSheetId = settings.googleSheetId || sheetsConfig?.defaultSheetId || "";
     let sheetsSyncedMsg = "";
     if (
+      !isDemoMode &&
       activeTenant.limitler.sheetsSenkron &&
       sheetsConfig?.hasServiceAccount &&
       targetSheetId
@@ -916,6 +998,7 @@ export default function StokNetApp() {
 
     const targetSheetId = settings?.googleSheetId || sheetsConfig?.defaultSheetId || "";
     if (
+      !isDemoMode &&
       activeTenant?.limitler.sheetsSenkron &&
       sheetsConfig?.hasServiceAccount &&
       targetSheetId
@@ -942,8 +1025,11 @@ export default function StokNetApp() {
     showToast("Düzenleme iptal edildi.", "info");
   };
 
-  // Excel export handler (checks tenant feature flag)
+  // Excel export handler (checks demo mode & tenant feature flag)
   const handleExportExcel = (list?: ProductRecord[]) => {
+    if (requireRegisteredAccount("Excel (.xlsx) olarak dışa aktarmak için ücretsiz hesabınızı oluşturun.")) {
+      return;
+    }
     if (!activeTenant) return;
     if (!activeTenant.limitler.excelDisaAktar) {
       showToast("Excel dışa aktarma özelliği paketinizde kapalı.", "error");
@@ -964,6 +1050,9 @@ export default function StokNetApp() {
 
   // Excel import handler: imports rows directly into the company's isolated DB
   const handleImportExcel = async (file: File) => {
+    if (requireRegisteredAccount("Excel dosyasından ürün yüklemek için ücretsiz hesabınızı oluşturun.")) {
+      return;
+    }
     if (!activeTenant || !settings) return;
     try {
       const imported = await importFromExcel(
@@ -1035,6 +1124,9 @@ export default function StokNetApp() {
   };
 
   const handlePrintLabels = (items: ProductRecord[]) => {
+    if (requireRegisteredAccount("Barkod etiketi PDF dışa aktarmak için ücretsiz hesabınızı oluşturun.")) {
+      return;
+    }
     if (!activeTenant) return;
     if (!activeTenant.limitler.etiketPdf) {
       showToast("Etiket PDF özelliği paketinizde kapalı.", "error");
@@ -1043,8 +1135,15 @@ export default function StokNetApp() {
     setPrintRecords(items);
   };
 
-  // System Tab: Save & Sync Settings (Admin only)
+  // System Tab: Save & Sync Settings (Admin only; blocked in demo mode)
   const handleSaveAndSyncSettings = async (nextSettings: SystemSettings) => {
+    if (
+      requireRegisteredAccount(
+        "Google E-Tablolar bağlantısı ve sistem ayarlarını kaydetmek için ücretsiz hesabınızı oluşturun."
+      )
+    ) {
+      return;
+    }
     if (!activeTenant) return;
     if (activeUser.rol !== "Yönetici") {
       showToast(t("adminOnlyNotice"), "error");
@@ -1109,8 +1208,11 @@ export default function StokNetApp() {
     }
   };
 
-  // User Management handlers (Admin only + enforces max users & unique username)
+  // User Management handlers (Admin only + enforces max users & unique username; blocked in demo)
   const handleAddUser = (ad: string, pin: string, rol: UserRole) => {
+    if (requireRegisteredAccount("Yeni personel hesabı eklemek için ücretsiz hesabınızı oluşturun.")) {
+      return;
+    }
     if (!activeTenant) return;
     if (activeUser.rol !== "Yönetici") {
       showToast(t("adminOnlyNotice"), "error");
@@ -1140,6 +1242,9 @@ export default function StokNetApp() {
   };
 
   const handleChangeUserPin = (userId: string) => {
+    if (requireRegisteredAccount("Kullanıcı PIN ayarlarını değiştirmek için ücretsiz hesabınızı oluşturun.")) {
+      return;
+    }
     if (activeUser.rol !== "Yönetici" && userId !== activeUser.id) {
       showToast(t("adminOnlyNotice"), "error");
       return;
@@ -1159,6 +1264,9 @@ export default function StokNetApp() {
   };
 
   const handleToggleUserActive = (userId: string) => {
+    if (requireRegisteredAccount("Kullanıcı yetkilerini yönetmek için ücretsiz hesabınızı oluşturun.")) {
+      return;
+    }
     if (activeUser.rol !== "Yönetici") {
       showToast(t("adminOnlyNotice"), "error");
       return;
@@ -1182,7 +1290,10 @@ export default function StokNetApp() {
     showToast(`Aktif kullanıcı: ${user.ad}`, "success");
   };
 
-  const handleLoginSuccess = (tenant: Tenant, user: UserItem) => {
+  const handleLoginSuccess = (tenant: Tenant, user: UserItem, updatedDb?: SaasDatabase) => {
+    if (updatedDb) setDb(updatedDb);
+    setIsDemoMode(false);
+    setDemoTenant(null);
     setActiveTenantId(tenant.id);
     setActiveUserId(user.id);
     setIsLoggedIn(true);
@@ -1195,6 +1306,8 @@ export default function StokNetApp() {
 
   const handleLogout = () => {
     clearCustomerSession();
+    setIsDemoMode(false);
+    setDemoTenant(null);
     setIsLoggedIn(false);
     setActiveTenantId("");
     setActiveUserId("");
@@ -1392,6 +1505,78 @@ export default function StokNetApp() {
 
       {/* Label Print Modal */}
       <LabelPrintModal records={printRecords} onClose={() => setPrintRecords([])} />
+
+      {/* Demo Mode Upsell / Register Modal */}
+      {demoPromptReason && (
+        <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="bg-[#1e4b75] text-white px-5 py-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-sm">
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                <span>Ücretsiz Hesap Oluşturun</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDemoPromptReason(null)}
+                aria-label="Kapat"
+                className="p-1 rounded-lg hover:bg-white/15 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 flex flex-col gap-4">
+              <p className="text-sm text-slate-700 leading-relaxed">{demoPromptReason}</p>
+              <div className="rounded-xl bg-[#eef5fc] border border-[#1e4b75]/20 p-3 text-xs text-slate-700 leading-relaxed">
+                Kendi işletmenize özel izole veritabanı, sınırsız kategori/grup düzenleme, Excel
+                içe/dışa aktarma ve Google E-Tablolar bağlantısı anında açılır — doğrulama veya kart
+                gerekmez.
+              </div>
+              <div className="flex flex-col gap-2">
+                <Link
+                  href="/login?mode=register"
+                  className="w-full h-11 rounded-xl bg-[#1f8f45] hover:bg-[#187638] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  Ücretsiz Kayıt Ol
+                </Link>
+                <Link
+                  href="/login"
+                  className="w-full h-10 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-xs flex items-center justify-center"
+                >
+                  Zaten Hesabım Var · Giriş Yap
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Demo Mode Top Banner */}
+      {isDemoMode && (
+        <div className="bg-emerald-600 text-white px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 no-print">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="truncate">
+              Canlı Demo Modu · Tüm özellikleri açmak için ücretsiz kayıt olun
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Link
+              href="/login?mode=register"
+              className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px]"
+            >
+              Kayıt Ol
+            </Link>
+            <Link
+              href="/login"
+              className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-semibold text-[11px]"
+            >
+              Giriş
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* Global Announcement Banner (Set by Super Admin) */}
       {db.globalAnnouncement.trim() && (
@@ -2081,6 +2266,8 @@ export default function StokNetApp() {
         {activeTab === "kayitlar" && (
           <RecordsTab
             records={records}
+            isDemoMode={isDemoMode}
+            onDemoBlocked={(reason) => setDemoPromptReason(reason)}
             onExportExcel={handleExportExcel}
             onImportExcel={handleImportExcel}
             onPrintLabels={handlePrintLabels}
@@ -2106,6 +2293,8 @@ export default function StokNetApp() {
             categories={categories}
             auditLogs={auditLogs}
             isSyncingSheets={isSyncingSheets}
+            isDemoMode={isDemoMode}
+            onDemoBlocked={(reason) => setDemoPromptReason(reason)}
             onExportExcel={() => handleExportExcel()}
             onImportExcel={handleImportExcel}
             onLogout={handleLogout}
@@ -2116,8 +2305,10 @@ export default function StokNetApp() {
             onSwitchUser={handleSwitchUser}
             onAddCategory={handleAddCategory}
             onRenameCategory={handleRenameCategory}
+            onDeleteCategory={handleDeleteCategory}
             onAddGroup={handleAddGroupToCategory}
             onRenameGroup={handleRenameGroup}
+            onDeleteGroup={handleDeleteGroup}
           />
         )}
       </main>

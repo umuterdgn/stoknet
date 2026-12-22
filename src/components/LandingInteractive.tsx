@@ -15,6 +15,7 @@ import {
   Sparkles,
   Zap,
   BookOpen,
+  Newspaper,
   ChevronDown,
   Sun,
   Moon,
@@ -24,6 +25,9 @@ import {
 } from "lucide-react";
 import { useAppPreferences } from "@/lib/theme-lang";
 import { FAQ_ITEMS } from "@/lib/landing-data";
+import { BLOG_POSTS } from "@/lib/blog-data";
+import { NEWSLETTER_ISSUES } from "@/lib/newsletter-data";
+import { NewsletterSubscribeBox } from "@/components/NewsletterSubscribeBox";
 
 interface ScreenTourItem {
   id: string;
@@ -261,22 +265,23 @@ export function LandingInteractive() {
           </Link>
 
           {/* Desktop Nav Links */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-slate-600">
+          <nav className="hidden md:flex items-center gap-5 text-sm font-semibold text-slate-600">
             <a href="#ekranlar" className="hover:text-[#1e4b75] transition-colors">
-              {isEn ? "App Screens" : "Ekranlar"}
-            </a>
-            <a href="#karsilastirma" className="hover:text-[#1e4b75] transition-colors">
-              {isEn ? "Comparison" : "Karşılaştırma"}
+              {isEn ? "Screens" : "Ekranlar"}
             </a>
             <a href="#fiyatlandirma" className="hover:text-[#1e4b75] transition-colors">
               {isEn ? "Pricing" : "Fiyatlandırma"}
             </a>
-            <a href="#sss" className="hover:text-[#1e4b75] transition-colors">
-              {isEn ? "FAQ" : "SSS"}
-            </a>
-            <Link href="/rehber" className="hover:text-[#1e4b75] transition-colors inline-flex items-center gap-1">
+            <Link href="/blog" className="hover:text-[#1e4b75] transition-colors inline-flex items-center gap-1">
               <BookOpen className="w-4 h-4" />
-              {isEn ? "Guides" : "Rehber"}
+              Blog
+            </Link>
+            <Link href="/bulten" className="hover:text-[#1e4b75] transition-colors inline-flex items-center gap-1">
+              <Newspaper className="w-4 h-4" />
+              {isEn ? "Newsletter" : "Bülten"}
+            </Link>
+            <Link href="/sss" className="hover:text-[#1e4b75] transition-colors">
+              {isEn ? "FAQ" : "SSS"}
             </Link>
           </nav>
 
@@ -314,14 +319,14 @@ export function LandingInteractive() {
             </button>
 
             <Link
-              href="/app"
+              href="/login"
               className="hidden sm:inline-flex h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold items-center"
             >
               {isEn ? "Sign In" : "Giriş Yap"}
             </Link>
 
             <Link
-              href="/app"
+              href="/app?demo=1"
               className="h-9 px-4 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-xs transition-all"
             >
               {isEn ? "Try Free" : "Hemen Başla"}
@@ -368,7 +373,7 @@ export function LandingInteractive() {
             {/* Primary & Secondary CTAs */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link
-                href="/app"
+                href="/app?demo=1"
                 className="h-13 px-6 rounded-2xl bg-[#1f8f45] hover:bg-[#187638] text-white font-extrabold text-sm sm:text-base inline-flex items-center gap-2 shadow-md transition-all active:scale-[0.98]"
               >
                 <Zap className="w-4 h-4" />
@@ -839,7 +844,7 @@ export function LandingInteractive() {
                 </div>
 
                 <Link
-                  href="/app"
+                  href="/app?demo=1"
                   className={`w-full h-11 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition-all ${
                     plan.featured
                       ? "bg-amber-400 hover:bg-amber-300 text-slate-950"
@@ -867,7 +872,7 @@ export function LandingInteractive() {
           </div>
 
           <div className="flex flex-col gap-2.5">
-            {FAQ_ITEMS.map((item, idx) => {
+            {FAQ_ITEMS.slice(0, 6).map((item, idx) => {
               const isOpen = openFaqIdx === idx;
               return (
                 <div
@@ -895,14 +900,124 @@ export function LandingInteractive() {
               );
             })}
           </div>
+
+          <div className="mt-6 text-center">
+            <Link
+              href="/sss"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-bold"
+            >
+              {isEn ? `View All ${FAQ_ITEMS.length} FAQs` : `Tüm ${FAQ_ITEMS.length} Soruyu Gör`}
+              <ArrowRight className="w-4 h-4 text-[#1e4b75]" />
+            </Link>
+          </div>
         </div>
       </section>
 
       {/* =====================================================================
-          GUIDES & KNOWLEDGE HUB CTA + FINAL BANNER
+          BLOG (105+) & NEWSLETTER (105+) SHOWCASE + SUBSCRIBE BOX
           ===================================================================== */}
       <section className="py-14 sm:py-20">
         <div className="max-w-6xl mx-auto px-4 flex flex-col gap-10">
+          {/* Latest Blog Posts */}
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#1e4b75] uppercase tracking-wider">
+                  <BookOpen className="w-4 h-4" />
+                  {isEn ? `Blog (${BLOG_POSTS.length} Guides)` : `StokNet Blog (${BLOG_POSTS.length} Rehber)`}
+                </div>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">
+                  {isEn
+                    ? "Latest Inventory, Barcode & AI OCR Articles"
+                    : "Öne Çıkan Stok Sayımı, Barkod & AI OCR Yazıları"}
+                </h2>
+              </div>
+              <Link
+                href="/blog"
+                className="h-10 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs inline-flex items-center gap-1.5"
+              >
+                {isEn ? "All Blog Posts" : "Tüm 105+ Yazıyı Gör"}
+                <ArrowRight className="w-3.5 h-3.5 text-[#1e4b75]" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {BLOG_POSTS.slice(0, 3).map((post) => (
+                <Link
+                  key={post.slug}
+                  href={`/blog/${post.slug}`}
+                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:border-[#1e4b75]/50 hover:shadow-md transition-all flex flex-col justify-between gap-3"
+                >
+                  <div className="flex flex-col gap-2">
+                    <span className="self-start px-2.5 py-0.5 rounded-full bg-[#eef5fc] text-[#1e4b75] text-[11px] font-bold">
+                      {post.category}
+                    </span>
+                    <h3 className="font-extrabold text-sm sm:text-base text-slate-900 leading-snug">
+                      {post.title}
+                    </h3>
+                    <p className="text-xs text-slate-600 line-clamp-3 leading-relaxed">
+                      {post.excerpt}
+                    </p>
+                  </div>
+                  <span className="text-xs font-bold text-[#1e4b75] inline-flex items-center gap-1">
+                    {isEn ? "Read article" : "Yazıyı Oku"} <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </div>
+
+          {/* Latest Newsletter Issues + Subscribe Box */}
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-700 uppercase tracking-wider">
+                  <Newspaper className="w-4 h-4" />
+                  {isEn
+                    ? `Weekly Newsletter (${NEWSLETTER_ISSUES.length} Issues)`
+                    : `Haber Bülteni (${NEWSLETTER_ISSUES.length} Sayı)`}
+                </div>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">
+                  {isEn ? "Latest Warehouse & Inventory Issues" : "Son Yayınlanan Haber Bülteni Sayıları"}
+                </h2>
+              </div>
+              <Link
+                href="/bulten"
+                className="h-10 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs inline-flex items-center gap-1.5"
+              >
+                {isEn ? "All Newsletter Issues" : "Tüm 105+ Sayıyı Gör"}
+                <ArrowRight className="w-3.5 h-3.5 text-[#1e4b75]" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {NEWSLETTER_ISSUES.slice(0, 3).map((issue) => (
+                <Link
+                  key={issue.slug}
+                  href={`/bulten/${issue.slug}`}
+                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:border-[#1e4b75]/50 hover:shadow-md transition-all flex flex-col justify-between gap-3"
+                >
+                  <div className="flex flex-col gap-2">
+                    <span className="self-start px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
+                      {issue.theme}
+                    </span>
+                    <h3 className="font-extrabold text-sm sm:text-base text-slate-900 leading-snug">
+                      {issue.title}
+                    </h3>
+                    <p className="text-xs text-slate-600 line-clamp-3 leading-relaxed">
+                      {issue.summary}
+                    </p>
+                  </div>
+                  <span className="text-xs font-bold text-[#1e4b75] inline-flex items-center gap-1">
+                    {isEn ? "Read issue" : "Sayıyı Oku"} <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </Link>
+              ))}
+            </div>
+
+            <NewsletterSubscribeBox />
+          </div>
+
           {/* Guides Teaser */}
           <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-xs">
             <div className="max-w-2xl">
@@ -944,18 +1059,18 @@ export function LandingInteractive() {
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
               <Link
-                href="/app"
+                href="/login"
                 className="h-12 px-7 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm sm:text-base inline-flex items-center gap-2 shadow-md"
               >
-                {isEn ? "Open Customer App" : "Müşteri Girişini Aç"}
+                {isEn ? "Customer Login / Sign Up" : "Giriş Yap / Kayıt Ol"}
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
-                href="/super-admin"
+                href="/app?demo=1"
                 className="h-12 px-5 rounded-2xl bg-white/12 hover:bg-white/20 border border-white/25 text-white font-bold text-sm inline-flex items-center gap-2"
               >
-                <ShieldCheck className="w-4 h-4 text-amber-300" />
-                {isEn ? "Super Admin Panel" : "Süper Admin Paneli"}
+                <Zap className="w-4 h-4 text-amber-300" />
+                {isEn ? "Try Live Demo" : "Canlı Demo"}
               </Link>
             </div>
           </div>
@@ -976,9 +1091,21 @@ export function LandingInteractive() {
                 : "Mobil Stok Girişi, Vision OCR, Excel & Google E-Tablolar SaaS"}
             </span>
           </div>
-          <div className="flex items-center gap-4 font-semibold">
-            <Link href="/app" className="hover:text-[#1e4b75]">
-              {isEn ? "Customer Login" : "Müşteri Girişi"}
+          <div className="flex flex-wrap items-center justify-center gap-4 font-semibold">
+            <Link href="/login" className="hover:text-[#1e4b75]">
+              {isEn ? "Sign In / Register" : "Giriş Yap / Kayıt Ol"}
+            </Link>
+            <Link href="/app?demo=1" className="hover:text-[#1e4b75]">
+              {isEn ? "Live Demo" : "Canlı Demo"}
+            </Link>
+            <Link href="/blog" className="hover:text-[#1e4b75]">
+              Blog
+            </Link>
+            <Link href="/bulten" className="hover:text-[#1e4b75]">
+              {isEn ? "Newsletter" : "Haber Bülteni"}
+            </Link>
+            <Link href="/sss" className="hover:text-[#1e4b75]">
+              {isEn ? "FAQ" : "SSS"}
             </Link>
             <Link href="/rehber" className="hover:text-[#1e4b75]">
               {isEn ? "Guides" : "Rehber"}

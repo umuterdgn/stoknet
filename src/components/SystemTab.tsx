@@ -5,6 +5,8 @@ import {
   FileSpreadsheet,
   Cloud,
   Pencil,
+  Trash2,
+  X,
   Plus,
   Loader2,
   CheckCircle2,
@@ -45,6 +47,8 @@ interface SystemTabProps {
   categories: CategoryItem[];
   auditLogs: AuditLogItem[];
   isSyncingSheets: boolean;
+  isDemoMode?: boolean;
+  onDemoBlocked?: (reason: string) => void;
   onExportExcel: () => void;
   onImportExcel: (file: File) => void;
   onLogout: () => void;
@@ -55,8 +59,10 @@ interface SystemTabProps {
   onSwitchUser: (user: UserItem) => void;
   onAddCategory: () => void;
   onRenameCategory: (catId: string) => void;
+  onDeleteCategory: (catId: string) => void;
   onAddGroup: (catId: string) => void;
   onRenameGroup: (catId: string, oldGroup: string) => void;
+  onDeleteGroup: (catId: string, groupName: string) => void;
 }
 
 export function SystemTab({
@@ -74,6 +80,8 @@ export function SystemTab({
   categories,
   auditLogs,
   isSyncingSheets,
+  isDemoMode = false,
+  onDemoBlocked,
   onExportExcel,
   onImportExcel,
   onLogout,
@@ -84,8 +92,10 @@ export function SystemTab({
   onSwitchUser,
   onAddCategory,
   onRenameCategory,
+  onDeleteCategory,
   onAddGroup,
   onRenameGroup,
+  onDeleteGroup,
 }: SystemTabProps) {
   const { t, themePref, setThemePref, langPref, setLangPref } = useAppPreferences();
   const isAdmin = activeUser.rol === "Yönetici";
@@ -270,7 +280,13 @@ export function SystemTab({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => excelInputRef.current?.click()}
+                onClick={() => {
+                  if (isDemoMode && onDemoBlocked) {
+                    onDemoBlocked("Excel dosyasından ürün yüklemek için ücretsiz hesabınızı oluşturun.");
+                    return;
+                  }
+                  excelInputRef.current?.click();
+                }}
                 className="h-9 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5 text-[#1e4b75]" />
@@ -544,15 +560,25 @@ export function SystemTab({
         <div className="divide-y divide-slate-100">
           {categories.map((cat) => (
             <div key={cat.id} className="py-3 first:pt-0 flex flex-col gap-2">
-              <div className="flex items-center flex-wrap gap-2">
-                <span className="font-bold text-sm text-slate-900">{cat.ad}</span>
+              <div className="flex items-center flex-wrap gap-1.5">
+                <span className="font-bold text-sm text-slate-900 mr-1">{cat.ad}</span>
                 <button
                   type="button"
                   onClick={() => onRenameCategory(cat.id)}
                   aria-label="Kategoriyi düzenle"
+                  title="Kategoriyi düzenle"
                   className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-amber-500 active:scale-95 transition-all cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteCategory(cat.id)}
+                  aria-label="Kategoriyi sil"
+                  title="Kategoriyi sil"
+                  className="p-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-600 active:scale-95 transition-all cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
@@ -565,15 +591,29 @@ export function SystemTab({
 
               <div className="flex items-center flex-wrap gap-1.5">
                 {cat.gruplar.map((grp) => (
-                  <button
+                  <div
                     key={grp}
-                    type="button"
-                    onClick={() => onRenameGroup(cat.id, grp)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs cursor-pointer"
+                    className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 text-xs overflow-hidden"
                   >
-                    <span>{grp}</span>
-                    <Pencil className="w-3 h-3 text-amber-500" />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => onRenameGroup(cat.id, grp)}
+                      title="Grubu düzenle"
+                      className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <span>{grp}</span>
+                      <Pencil className="w-3 h-3 text-amber-500" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteGroup(cat.id, grp)}
+                      aria-label={`${grp} grubunu sil`}
+                      title="Grubu sil"
+                      className="px-1.5 py-1 border-l border-slate-200 hover:bg-red-50 text-slate-400 hover:text-red-600 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
                 ))}
               </div>
             </div>

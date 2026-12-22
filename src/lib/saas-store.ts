@@ -20,6 +20,122 @@ import { formatDateTime, formatTime } from "@/lib/barcode-utils";
 export const SAAS_DB_KEY = "stoknet_saas_registry_v2";
 export const LEGACY_SAAS_DB_KEY = "stoknet_saas_db_v1";
 export const CUSTOMER_SESSION_KEY = "stoknet_customer_session_v1";
+export const DEMO_TENANT_ID = "tenant_demo_showcase";
+
+export const DEMO_CATEGORIES: CategoryItem[] = [
+  {
+    id: "demo-cat-elektrik",
+    ad: "Elektrik & Aydınlatma",
+    gruplar: ["LED Ampul & Projektör", "Şarjlı Lamba", "Kablo & Priz", "Sigorta & Şalt"],
+  },
+  {
+    id: "demo-cat-hirdavat",
+    ad: "Hırdavat & El Aletleri",
+    gruplar: ["Matkap & Vidalama", "Pense & Anahtar", "Kesici & Aşındırıcı", "Ölçü Aletleri"],
+  },
+  {
+    id: "demo-cat-baglanti",
+    ad: "Bağlantı & Kilit",
+    gruplar: ["Silindir & Kapı Kilidi", "Vida & Dübel", "Menteşe & Aksesuar"],
+  },
+  {
+    id: "demo-cat-boya",
+    ad: "Boya & Yapıştırıcı",
+    gruplar: ["Silikon & Mastik", "Sprey Boya", "Yapıştırıcı & Bant"],
+  },
+  {
+    id: "demo-cat-tesisat",
+    ad: "Su & Tesisat",
+    gruplar: ["Armatür & Musluk", "PPRC Boru & Ek Parça", "Vana & Flex Hortum"],
+  },
+];
+
+export function createDemoTenant(): Tenant {
+  const nowStr = formatDateTime();
+  return {
+    id: DEMO_TENANT_ID,
+    slug: "demo-magaza",
+    ad: "StokNet Canlı Demo Mağaza",
+    sektor: "Hırdavat & Elektrik (Demo)",
+    yetkiliAdi: "Demo Kullanıcı",
+    telefon: "",
+    eposta: "demo@stoknet.app",
+    plan: "Profesyonel",
+    durum: "Deneme",
+    abonelikBitis: addDaysISO(365),
+    olusturmaTarihi: nowStr,
+    limitler: { ...PLAN_PRESETS["Profesyonel"] },
+    aylikOcrKullanim: 0,
+    records: [
+      {
+        id: 1,
+        barkod: "2900000000301",
+        barkodTipi: "sistem",
+        marka: "Bosch",
+        urunAdi: "GSB 13 RE Darbeli Matkap",
+        olcu: "600 W",
+        stok: 14,
+        kategori: "Hırdavat & El Aletleri",
+        urunGrubu: "Matkap & Vidalama",
+        alisFiyati: 2150,
+        satisFiyati: 2890,
+        kullanici: "demo",
+        olusturmaTarihi: nowStr,
+      },
+      {
+        id: 2,
+        barkod: "8690001234567",
+        barkodTipi: "okunan",
+        marka: "Kale Kilit",
+        urunAdi: "164 BNE Bilyalı Silindir",
+        olcu: "68 mm",
+        stok: 42,
+        kategori: "Bağlantı & Kilit",
+        urunGrubu: "Silindir & Kapı Kilidi",
+        alisFiyati: 320,
+        satisFiyati: 460,
+        kullanici: "demo",
+        olusturmaTarihi: nowStr,
+      },
+      {
+        id: 3,
+        barkod: "8697412300891",
+        barkodTipi: "okunan",
+        marka: "Cata",
+        urunAdi: "CT-4658 Slim LED Projektör",
+        olcu: "50 W · Beyaz",
+        stok: 28,
+        kategori: "Elektrik & Aydınlatma",
+        urunGrubu: "LED Ampul & Projektör",
+        alisFiyati: 185,
+        satisFiyati: 275,
+        kullanici: "demo",
+        olusturmaTarihi: nowStr,
+      },
+      {
+        id: 4,
+        barkod: "2900000000304",
+        barkodTipi: "sistem",
+        marka: "Selsil",
+        urunAdi: "Genel Amaçlı Şeffaf Silikon",
+        olcu: "280 ml",
+        stok: 60,
+        kategori: "Boya & Yapıştırıcı",
+        urunGrubu: "Silikon & Mastik",
+        alisFiyati: 72,
+        satisFiyati: 115,
+        kullanici: "demo",
+        olusturmaTarihi: nowStr,
+      },
+    ],
+    categories: DEMO_CATEGORIES.map((c) => ({ ...c, gruplar: [...c.gruplar] })),
+    users: [
+      { id: "u-demo-admin", ad: "demo", pin: "1234", rol: "Yönetici", aktif: true },
+    ],
+    settings: { ...DEFAULT_SETTINGS },
+    auditLogs: [],
+  };
+}
 
 export function getTenantDbKey(tenantId: string): string {
   return `stoknet_tenant_db_${tenantId}`;
@@ -364,6 +480,66 @@ export function createNewTenant(input: {
     settings: { ...DEFAULT_SETTINGS },
     auditLogs: [],
   };
+}
+
+export function registerCustomerTenant(
+  db: SaasDatabase,
+  input: {
+    yetkiliAdi: string;
+    isletmeAdi: string;
+    iletisim: string; // email or phone
+    kullaniciAdi?: string;
+    pin: string;
+  }
+): { ok: true; db: SaasDatabase; tenant: Tenant; user: UserItem } | { ok: false; error: string } {
+  const yetkiliAdi = input.yetkiliAdi.trim();
+  const isletmeAdi = input.isletmeAdi.trim();
+  const iletisim = input.iletisim.trim();
+  const kullaniciAdi = (input.kullaniciAdi || "admin").trim();
+  const pin = input.pin.trim();
+
+  if (!yetkiliAdi) return { ok: false, error: "Lütfen Ad Soyad bilgisini girin." };
+  if (!isletmeAdi) return { ok: false, error: "Lütfen İşletme Adını girin." };
+  if (!iletisim) return { ok: false, error: "Lütfen E-posta veya Telefon numaranızı girin." };
+  if (pin.length < 4) return { ok: false, error: "PIN en az 4 karakter olmalıdır." };
+
+  const isEmail = iletisim.includes("@");
+  let baseSlug = slugify(isletmeAdi);
+  let suffix = 2;
+  while (db.tenants.some((t) => t.slug === baseSlug)) {
+    baseSlug = `${slugify(isletmeAdi)}-${suffix}`;
+    suffix += 1;
+  }
+
+  const created = createNewTenant({
+    ad: isletmeAdi,
+    slug: baseSlug,
+    sektor: "Genel Depo & Mağaza",
+    yetkiliAdi,
+    telefon: isEmail ? "" : iletisim,
+    eposta: isEmail ? iletisim : "",
+    plan: "Başlangıç",
+    adminUser: kullaniciAdi,
+    adminPin: pin,
+  });
+
+  const nextDb: SaasDatabase = {
+    ...db,
+    tenants: [created, ...db.tenants],
+    globalAuditLogs: [
+      makeGlobalLog(
+        created.id,
+        created.ad,
+        yetkiliAdi,
+        "yeni_kayit",
+        `Self-servis kayıt: ${created.slug} (${iletisim})`
+      ),
+      ...db.globalAuditLogs,
+    ].slice(0, 250),
+  };
+
+  saveSaasDb(nextDb);
+  return { ok: true, db: nextDb, tenant: created, user: created.users[0] };
 }
 
 export function authenticateCustomer(
