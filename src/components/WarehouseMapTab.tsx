@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   MapPin,
   Box,
@@ -18,6 +18,13 @@ import {
   CheckCircle2,
   SlidersHorizontal,
   X,
+  Move,
+  RotateCw,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  Maximize2,
 } from "lucide-react";
 import {
   formatLocationLabel,
@@ -48,6 +55,16 @@ const ZONE_COLORS = [
   "#0369a1",
   "#334155",
 ];
+
+const SIZE_PRESETS = [
+  { id: "sm", label: "Küçük", w: 3, h: 2 },
+  { id: "md", label: "Orta", w: 4, h: 2 },
+  { id: "lg", label: "Geniş", w: 6, h: 2 },
+  { id: "xl", label: "Büyük", w: 6, h: 3 },
+] as const;
+
+const GRID_COLS = 12;
+const GRID_ROWS = 7;
 
 const FLOOR_PRESETS: Record<string, { label: string; zones: StorageZone[] }> = {
   perakende: {
@@ -82,6 +99,54 @@ const FLOOR_PRESETS: Record<string, { label: string; zones: StorageZone[] }> = {
   },
 };
 
+function findFreeSpot(zones: StorageZone[], w: number, h: number): { x: number; y: number } {
+  const overlaps = (x: number, y: number) =>
+    zones.some(
+      (z) => x < z.x + z.w && x + w > z.x && y < z.y + z.h && y + h > z.y
+    );
+
+  for (let y = 0; y <= GRID_ROWS - h; y++) {
+    for (let x = 0; x <= GRID_COLS - w; x++) {
+      if (!overlaps(x, y)) return { x, y };
+    }
+  }
+  return { x: 0, y: Math.max(0, GRID_ROWS - h) };
+}
+
+function suggestNextCode(zones: StorageZone[], tip: StorageZoneType): string {
+  const letterMap: Record<StorageZoneType, string> = {
+    reyon: "A",
+    raf: "R",
+    palet: "P",
+    depo: "D",
+    vitrin: "V",
+    cekmece: "C",
+    soguk_hava: "S",
+    ozel: "O",
+  };
+  const prefix = letterMap[tip] || "A";
+  let num = 1;
+  while (zones.some((z) => z.kod.toUpperCase() === `${prefix}-${String(num).padStart(2, "0")}`)) {
+    num += 1;
+  }
+  return `${prefix}-${String(num).padStart(2, "0")}`;
+}
+
+interface DragState {
+  zoneId: string;
+  mode: "move" | "resize";
+  startClientX: number;
+  startClientY: number;
+  origX: number;
+  origY: number;
+  origW: number;
+  origH: number;
+  curX: number;
+  curY: number;
+  curW: number;
+  curH: number;
+}
+
 interface WarehouseMapTabProps {
   zones: StorageZone[];
   records: ProductRecord[];
@@ -92,6 +157,7 @@ interface WarehouseMapTabProps {
   onClearHighlight?: () => void;
   onDemoBlocked?: (reason: string) => void;
   onAddZone: (zone: StorageZone) => void;
+  onUpdateZone: (zone: StorageZone) => void;
   onDeleteZone: (zoneId: string) => void;
   onApplyPreset: (zones: StorageZone[], presetName: string) => void;
   onQuickAdjustStock: (record: ProductRecord, delta: number, note?: string) => void;
@@ -108,6 +174,7 @@ export function WarehouseMapTab({
   onClearHighlight,
   onDemoBlocked,
   onAddZone,
+  onUpdateZone,
   onDeleteZone,
   onApplyPreset,
   onQuickAdjustStock,
@@ -117,16 +184,16 @@ export function WarehouseMapTab({
   const [viewMode, setViewMode] = useState<"3d" | "2d">("3d");
   const [searchQuery, setSearchQuery] = useState("");
   const [manualZoneId, setManualZoneId] = useState<string | null>(null);
-  const [showBuilder, setShowBuilder] = useState(false);
+  const [editMode, setEditMode] = useState(false);
 
-  // Add zone form
-  const [newKod, setNewKod] = useState("E-01");
+  // Drag & resize state for touch/mouse editing
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const [dragState, setDragState] = useState<DragState | null>(null);
+
+  // Simplified Add Zone form (no X/Y/W/H coordinates!)
   const [newAd, setNewAd] = useState("");
   const [newTip, setNewTip] = useState<StorageZoneType>("reyon");
-  const [newX, setNewX] = useState(0);
-  const [newY, setNewY] = useState(6);
-  const [newW, setNewW] = useState(4);
-  const [newH, setNewH] = useState(2);
+  const [newSizeId, setNewSizeId] = useState<"sm" | "md" | "lg" | "xl">("md");
   const [newRaf, setNewRaf] = useState(4);
   const [newBolme, setNewBolme] = useState(4);
   const [newRenk, setNewRenk] = useState(ZONE_COLORS[0]);
@@ -136,7 +203,6 @@ export function WarehouseMapTab({
     [highlightProductId, records]
   );
 
-  // Search matching products for pinpoint finder
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase("tr-TR");
     if (!q) return [];
@@ -151,7 +217,6 @@ export function WarehouseMapTab({
       .slice(0, 8);
   }, [records, searchQuery]);
 
-  // Critical stock items (stok === 0 or stok <= minStok)
   const criticalRecords = useMemo(
     () =>
       records.filter(
@@ -160,7 +225,6 @@ export function WarehouseMapTab({
     [records]
   );
 
-  // Group records by zoneId
   const recordsByZone = useMemo(() => {
     const map = new Map<string, ProductRecord[]>();
     for (const r of records) {
@@ -195,22 +259,113 @@ export function WarehouseMapTab({
     [selectedZone, recordsByZone]
   );
 
+  const effectiveViewMode = editMode ? "2d" : viewMode;
+
+  const startDrag = (
+    e: React.PointerEvent,
+    zone: StorageZone,
+    mode: "move" | "resize"
+  ) => {
+    if (!editMode || !isAdmin) return;
+    if (isDemoMode && onDemoBlocked) {
+      onDemoBlocked("Depo haritasını sürükleyip düzenlemek için ücretsiz hesabınızı oluşturun.");
+      return;
+    }
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setManualZoneId(zone.id);
+    setDragState({
+      zoneId: zone.id,
+      mode,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: zone.x,
+      origY: zone.y,
+      origW: zone.w,
+      origH: zone.h,
+      curX: zone.x,
+      curY: zone.y,
+      curW: zone.w,
+      curH: zone.h,
+    });
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!dragState || !gridRef.current) return;
+    const rect = gridRef.current.getBoundingClientRect();
+    const cellW = rect.width / GRID_COLS;
+    const cellH = rect.height / GRID_ROWS;
+    const dx = Math.round((e.clientX - dragState.startClientX) / cellW);
+    const dy = Math.round((e.clientY - dragState.startClientY) / cellH);
+
+    if (dragState.mode === "move") {
+      const nextX = Math.max(0, Math.min(GRID_COLS - dragState.origW, dragState.origX + dx));
+      const nextY = Math.max(0, Math.min(GRID_ROWS - dragState.origH, dragState.origY + dy));
+      if (nextX !== dragState.curX || nextY !== dragState.curY) {
+        setDragState((prev) => (prev ? { ...prev, curX: nextX, curY: nextY } : null));
+      }
+    } else {
+      const nextW = Math.max(2, Math.min(GRID_COLS - dragState.origX, dragState.origW + dx));
+      const nextH = Math.max(1, Math.min(GRID_ROWS - dragState.origY, dragState.origH + dy));
+      if (nextW !== dragState.curW || nextH !== dragState.curH) {
+        setDragState((prev) => (prev ? { ...prev, curW: nextW, curH: nextH } : null));
+      }
+    }
+  };
+
+  const handlePointerUp = () => {
+    if (!dragState) return;
+    const target = zones.find((z) => z.id === dragState.zoneId);
+    if (
+      target &&
+      (target.x !== dragState.curX ||
+        target.y !== dragState.curY ||
+        target.w !== dragState.curW ||
+        target.h !== dragState.curH)
+    ) {
+      onUpdateZone({
+        ...target,
+        x: dragState.curX,
+        y: dragState.curY,
+        w: dragState.curW,
+        h: dragState.curH,
+      });
+    }
+    setDragState(null);
+  };
+
+  const updateSelectedZone = (patch: Partial<StorageZone>) => {
+    if (!selectedZone) return;
+    if (isDemoMode && onDemoBlocked) {
+      onDemoBlocked("Depo alanlarını düzenlemek için ücretsiz hesabınızı oluşturun.");
+      return;
+    }
+    const nextW = Math.max(2, Math.min(GRID_COLS, patch.w ?? selectedZone.w));
+    const nextH = Math.max(1, Math.min(GRID_ROWS, patch.h ?? selectedZone.h));
+    const nextX = Math.max(0, Math.min(GRID_COLS - nextW, patch.x ?? selectedZone.x));
+    const nextY = Math.max(0, Math.min(GRID_ROWS - nextH, patch.y ?? selectedZone.y));
+    onUpdateZone({ ...selectedZone, ...patch, x: nextX, y: nextY, w: nextW, h: nextH });
+  };
+
   const handleAddZoneSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isDemoMode && onDemoBlocked) {
       onDemoBlocked("Depo / reyon haritasına yeni alan eklemek için ücretsiz hesabınızı oluşturun.");
       return;
     }
-    if (!newKod.trim() || !newAd.trim()) return;
+    if (!newAd.trim()) return;
+    const preset = SIZE_PRESETS.find((s) => s.id === newSizeId) || SIZE_PRESETS[1];
+    const spot = findFreeSpot(zones, preset.w, preset.h);
+    const autoKod = suggestNextCode(zones, newTip);
     const zone: StorageZone = {
       id: `zone_${Date.now()}`,
-      kod: newKod.trim().toUpperCase(),
+      kod: autoKod,
       ad: newAd.trim(),
       tip: newTip,
-      x: Math.max(0, Math.min(11, newX)),
-      y: Math.max(0, Math.min(7, newY)),
-      w: Math.max(1, Math.min(12 - newX, newW)),
-      h: Math.max(1, Math.min(8 - newY, newH)),
+      x: spot.x,
+      y: spot.y,
+      w: preset.w,
+      h: preset.h,
       rafSayisi: Math.max(1, Math.min(6, newRaf)),
       bolmeSayisi: Math.max(1, Math.min(8, newBolme)),
       renk: newRenk,
@@ -218,7 +373,6 @@ export function WarehouseMapTab({
     onAddZone(zone);
     setManualZoneId(zone.id);
     setNewAd("");
-    setShowBuilder(false);
   };
 
   return (
@@ -290,7 +444,9 @@ export function WarehouseMapTab({
                   type="button"
                   onClick={() => setViewMode("2d")}
                   className={`px-2.5 h-9 rounded-lg text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-all ${
-                    viewMode === "2d" ? "bg-[#1e4b75] text-white shadow-xs" : "text-slate-600"
+                    effectiveViewMode === "2d"
+                      ? "bg-[#1e4b75] text-white shadow-xs"
+                      : "text-slate-600"
                   }`}
                 >
                   <LayoutGrid className="w-3.5 h-3.5" />
@@ -298,9 +454,14 @@ export function WarehouseMapTab({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setViewMode("3d")}
+                  onClick={() => {
+                    setEditMode(false);
+                    setViewMode("3d");
+                  }}
                   className={`px-2.5 h-9 rounded-lg text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-all ${
-                    viewMode === "3d" ? "bg-[#1e4b75] text-white shadow-xs" : "text-slate-600"
+                    effectiveViewMode === "3d"
+                      ? "bg-[#1e4b75] text-white shadow-xs"
+                      : "text-slate-600"
                   }`}
                 >
                   <Box className="w-3.5 h-3.5" />
@@ -309,7 +470,6 @@ export function WarehouseMapTab({
               </div>
             </div>
 
-            {/* Highlighted Product Banner (when jumped from RecordsTab) */}
             {highlightedProduct && (
               <div className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0">
@@ -334,7 +494,6 @@ export function WarehouseMapTab({
               </div>
             )}
 
-            {/* Pinpoint Search Results Dropdown */}
             {searchMatches.length > 0 && (
               <div className="flex flex-col gap-1.5 pt-1 border-t border-slate-100">
                 {searchMatches.map((item) => (
@@ -342,9 +501,7 @@ export function WarehouseMapTab({
                     key={item.id}
                     type="button"
                     onClick={() => {
-                      if (item.konum?.zoneId) {
-                        setManualZoneId(item.konum.zoneId);
-                      }
+                      if (item.konum?.zoneId) setManualZoneId(item.konum.zoneId);
                     }}
                     className="w-full text-left px-3 py-2 rounded-xl bg-slate-50 hover:bg-[#eef5fc] border border-slate-200/80 flex items-center justify-between gap-2 transition-colors cursor-pointer"
                   >
@@ -359,9 +516,7 @@ export function WarehouseMapTab({
                     </div>
                     <span
                       className={`px-2 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
-                        item.konum
-                          ? "bg-[#1e4b75] text-white"
-                          : "bg-slate-200 text-slate-600"
+                        item.konum ? "bg-[#1e4b75] text-white" : "bg-slate-200 text-slate-600"
                       }`}
                     >
                       {item.konum ? formatLocationLabel(item.konum) : "Konumsuz"}
@@ -378,26 +533,33 @@ export function WarehouseMapTab({
               <div>
                 <h2 className="text-sm font-extrabold text-[#1e4b75] flex items-center gap-1.5">
                   <Layers className="w-4 h-4" />
-                  {viewMode === "3d" ? "3D İzometrik Depo & Reyon Planı" : "2D Kuşbakışı Alan Planı"}
+                  {editMode
+                    ? "Sürükle-Bırak Plan Düzenleyici"
+                    : effectiveViewMode === "3d"
+                      ? "3D İzometrik Depo & Reyon Planı"
+                      : "2D Kuşbakışı Alan Planı"}
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  {zones.length} alan · {records.length - unlocatedCount} konumlu ürün
-                  {unlocatedCount > 0 ? ` · ${unlocatedCount} konumsuz` : ""}
+                  {editMode
+                    ? "Alanları parmağınızla sürükleyip taşıyın, sağ alt köşeden büyütün"
+                    : `${zones.length} alan · ${records.length - unlocatedCount} konumlu ürün${
+                        unlocatedCount > 0 ? ` · ${unlocatedCount} konumsuz` : ""
+                      }`}
                 </p>
               </div>
 
               {isAdmin && (
                 <button
                   type="button"
-                  onClick={() => setShowBuilder((v) => !v)}
+                  onClick={() => setEditMode((v) => !v)}
                   className={`h-8 px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-all ${
-                    showBuilder
-                      ? "bg-[#1e4b75] border-[#1e4b75] text-white"
+                    editMode
+                      ? "bg-emerald-600 border-emerald-600 text-white"
                       : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
                   }`}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
-                  Planı Düzenle
+                  {editMode ? "Bitir ✓" : "Planı Düzenle"}
                 </button>
               )}
             </div>
@@ -405,65 +567,85 @@ export function WarehouseMapTab({
             {/* 2D / 3D Floor Viewport */}
             <div
               className={`relative w-full rounded-2xl border border-slate-200 bg-slate-100/80 overflow-hidden transition-all duration-300 ${
-                viewMode === "3d" ? "py-10 px-3" : "p-3"
+                effectiveViewMode === "3d" ? "py-10 px-3" : "p-2.5"
               }`}
               style={{
-                backgroundImage:
-                  "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.35) 1px, transparent 0)",
-                backgroundSize: "16px 16px",
+                backgroundImage: editMode
+                  ? "linear-gradient(to right, rgba(148,163,184,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.22) 1px, transparent 1px)"
+                  : "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.35) 1px, transparent 0)",
+                backgroundSize: editMode
+                  ? `calc(100% / ${GRID_COLS}) calc(100% / ${GRID_ROWS})`
+                  : "16px 16px",
               }}
             >
               <div
-                className="relative mx-auto transition-transform duration-500 ease-out"
+                ref={gridRef}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                className="relative mx-auto transition-transform duration-500 ease-out select-none"
                 style={{
                   width: "100%",
                   maxWidth: "480px",
-                  aspectRatio: "12 / 7",
+                  aspectRatio: `${GRID_COLS} / ${GRID_ROWS}`,
+                  touchAction: editMode ? "none" : "auto",
                   transform:
-                    viewMode === "3d"
+                    effectiveViewMode === "3d"
                       ? "perspective(950px) rotateX(48deg) rotateZ(-26deg) scale(0.86)"
                       : "none",
                   transformStyle: "preserve-3d",
                 }}
               >
                 {zones.map((zone) => {
+                  const isDraggingThis = dragState?.zoneId === zone.id;
+                  const gx = isDraggingThis ? dragState.curX : zone.x;
+                  const gy = isDraggingThis ? dragState.curY : zone.y;
+                  const gw = isDraggingThis ? dragState.curW : zone.w;
+                  const gh = isDraggingThis ? dragState.curH : zone.h;
+
                   const zoneItems = recordsByZone.get(zone.id) || [];
                   const totalUnits = zoneItems.reduce((acc, r) => acc + r.stok, 0);
                   const hasCritical = zoneItems.some(
-                    (r) => r.stok === 0 || (r.minStok !== undefined && r.minStok > 0 && r.stok <= r.minStok)
+                    (r) =>
+                      r.stok === 0 ||
+                      (r.minStok !== undefined && r.minStok > 0 && r.stok <= r.minStok)
                   );
                   const isSelected = selectedZone?.id === zone.id;
                   const isPinpointed =
                     highlightedProduct?.konum?.zoneId === zone.id ||
                     searchMatches.some((m) => m.konum?.zoneId === zone.id);
 
-                  // Extrusion height in 3D proportional to shelf count (rafSayisi)
-                  const depthPx = viewMode === "3d" ? 8 + zone.rafSayisi * 4 : 0;
+                  const depthPx = effectiveViewMode === "3d" ? 8 + zone.rafSayisi * 4 : 0;
 
                   return (
-                    <button
+                    <div
                       key={zone.id}
-                      type="button"
                       onClick={() => setManualZoneId(zone.id)}
+                      onPointerDown={(e) => {
+                        if (editMode) startDrag(e, zone, "move");
+                      }}
                       style={{
                         position: "absolute",
-                        left: `${(zone.x / 12) * 100}%`,
-                        top: `${(zone.y / 7) * 100}%`,
-                        width: `${(zone.w / 12) * 100}%`,
-                        height: `${(zone.h / 7) * 100}%`,
+                        left: `${(gx / GRID_COLS) * 100}%`,
+                        top: `${(gy / GRID_ROWS) * 100}%`,
+                        width: `${(gw / GRID_COLS) * 100}%`,
+                        height: `${(gh / GRID_ROWS) * 100}%`,
                         padding: "3px",
+                        zIndex: isDraggingThis ? 30 : isSelected ? 20 : 10,
                       }}
-                      className="text-left group cursor-pointer focus:outline-none"
+                      className={`text-left group ${
+                        editMode ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
+                      }`}
                     >
                       <div
                         style={{
                           backgroundColor: zone.renk,
                           boxShadow:
-                            viewMode === "3d"
+                            effectiveViewMode === "3d"
                               ? `${depthPx * 0.55}px ${depthPx * 0.75}px 0px rgba(15, 23, 42, 0.35)`
                               : undefined,
                           transform:
-                            viewMode === "3d" && isSelected
+                            effectiveViewMode === "3d" && isSelected
                               ? "translateZ(14px) translate(-2px, -2px)"
                               : undefined,
                         }}
@@ -471,10 +653,11 @@ export function WarehouseMapTab({
                           isSelected
                             ? "ring-3 ring-amber-400 shadow-lg"
                             : "opacity-92 hover:opacity-100"
-                        }`}
+                        } ${isDraggingThis ? "scale-[1.03] opacity-95" : ""}`}
                       >
                         <div className="flex items-start justify-between gap-1">
-                          <span className="font-mono font-extrabold text-[10px] sm:text-xs bg-black/25 px-1.5 py-0.5 rounded">
+                          <span className="font-mono font-extrabold text-[10px] sm:text-xs bg-black/25 px-1.5 py-0.5 rounded inline-flex items-center gap-1">
+                            {editMode && <Move className="w-2.5 h-2.5 opacity-80" />}
                             {zone.kod}
                           </span>
                           <div className="flex items-center gap-1">
@@ -500,19 +683,109 @@ export function WarehouseMapTab({
                             {zone.rafSayisi} Raf · {zoneItems.length} Çeşit ({totalUnits})
                           </div>
                         </div>
+
+                        {/* Corner Resize Handle in Edit Mode */}
+                        {editMode && isSelected && (
+                          <div
+                            onPointerDown={(e) => startDrag(e, zone, "resize")}
+                            title="Köşeden tutup boyutlandır"
+                            className="absolute -bottom-1 -right-1 w-6 h-6 rounded-lg bg-amber-400 text-slate-950 shadow-md flex items-center justify-center cursor-nwse-resize"
+                          >
+                            <Maximize2 className="w-3.5 h-3.5" />
+                          </div>
+                        )}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
             </div>
 
-            {/* Layout Builder Panel (Admin Only) */}
-            {showBuilder && isAdmin && (
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 flex flex-col gap-3">
+            {/* Mobile-Friendly Selected Zone Quick Controls + Presets + Zero-Coordinate Add Form */}
+            {editMode && isAdmin && (
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 flex flex-col gap-3.5">
+                {/* Selected Zone 1-Tap Touch Controls */}
+                {selectedZone && (
+                  <div className="rounded-xl bg-white border border-slate-200 p-3 flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-[#1e4b75] truncate">
+                        Seçili Alan: {selectedZone.kod} · {selectedZone.ad}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSelectedZone({ w: selectedZone.h, h: selectedZone.w })
+                        }
+                        className="px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <RotateCw className="w-3 h-3" /> Döndür
+                      </button>
+                    </div>
+
+                    {/* Quick Nudge Arrows + Size Presets */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => updateSelectedZone({ x: selectedZone.x - 1 })}
+                          aria-label="Sola taşı"
+                          className="w-8 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateSelectedZone({ y: selectedZone.y - 1 })}
+                          aria-label="Yukarı taşı"
+                          className="w-8 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowUp className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateSelectedZone({ y: selectedZone.y + 1 })}
+                          aria-label="Aşağı taşı"
+                          className="w-8 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowDown className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateSelectedZone({ x: selectedZone.x + 1 })}
+                          aria-label="Sağa taşı"
+                          className="w-8 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1">
+                        {SIZE_PRESETS.map((sp) => {
+                          const active = selectedZone.w === sp.w && selectedZone.h === sp.h;
+                          return (
+                            <button
+                              key={sp.id}
+                              type="button"
+                              onClick={() => updateSelectedZone({ w: sp.w, h: sp.h })}
+                              className={`px-2.5 h-8 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                                active
+                                  ? "bg-[#1e4b75] border-[#1e4b75] text-white"
+                                  : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+                              }`}
+                            >
+                              {sp.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 1-Tap Floor Presets */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-slate-800 uppercase">
-                    Hazır Şablon Yükle
+                  <span className="text-[11px] font-extrabold text-slate-700 uppercase">
+                    Hazır Şablonlar
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {Object.entries(FLOOR_PRESETS).map(([key, preset]) => (
@@ -539,116 +812,99 @@ export function WarehouseMapTab({
                   </div>
                 </div>
 
+                {/* Zero-Coordinate Add Zone Form */}
                 <form
                   onSubmit={handleAddZoneSubmit}
-                  className="pt-2 border-t border-slate-200 flex flex-col gap-2.5"
+                  className="pt-2.5 border-t border-slate-200 flex flex-col gap-2.5"
                 >
                   <div className="text-xs font-extrabold text-slate-800">
-                    Yeni Depolama Alanı / Reyon Ekle
+                    + Yeni Reyon / Depolama Alanı Ekle (Otomatik Yerleşir)
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <input
-                      type="text"
-                      required
-                      value={newKod}
-                      onChange={(e) => setNewKod(e.target.value)}
-                      placeholder="Kod (E-01)"
-                      className="h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-mono font-bold"
-                    />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <input
                       type="text"
                       required
                       value={newAd}
                       onChange={(e) => setNewAd(e.target.value)}
-                      placeholder="Alan Adı (ör. Tesisat Reyonu)"
-                      className="col-span-2 h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
+                      placeholder="Alan Adı (ör. Tesisat Reyonu, Palet B)"
+                      className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
                     />
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
                     <select
                       value={newTip}
                       onChange={(e) => setNewTip(e.target.value as StorageZoneType)}
-                      className="h-9 px-2 rounded-lg border border-slate-300 bg-white text-xs"
+                      className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
                     >
                       {Object.entries(ZONE_TYPE_LABELS).map(([k, label]) => (
                         <option key={k} value={k}>
-                          {label}
+                          Tip: {label}
                         </option>
                       ))}
                     </select>
-                    <label className="flex items-center justify-between px-2 h-9 rounded-lg border border-slate-300 bg-white text-[11px]">
-                      <span>Raf</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={6}
-                        value={newRaf}
-                        onChange={(e) => setNewRaf(Number(e.target.value) || 1)}
-                        className="w-10 text-right font-mono font-bold focus:outline-none"
-                      />
-                    </label>
-                    <label className="flex items-center justify-between px-2 h-9 rounded-lg border border-slate-300 bg-white text-[11px]">
-                      <span>Göz</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={8}
-                        value={newBolme}
-                        onChange={(e) => setNewBolme(Number(e.target.value) || 1)}
-                        className="w-10 text-right font-mono font-bold focus:outline-none"
-                      />
-                    </label>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-2 text-[11px]">
-                    <label className="flex items-center justify-between px-2 h-8 rounded-lg border border-slate-300 bg-white">
-                      <span>X</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={11}
-                        value={newX}
-                        onChange={(e) => setNewX(Number(e.target.value) || 0)}
-                        className="w-9 text-right font-mono font-bold focus:outline-none"
-                      />
-                    </label>
-                    <label className="flex items-center justify-between px-2 h-8 rounded-lg border border-slate-300 bg-white">
-                      <span>Y</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={6}
-                        value={newY}
-                        onChange={(e) => setNewY(Number(e.target.value) || 0)}
-                        className="w-9 text-right font-mono font-bold focus:outline-none"
-                      />
-                    </label>
-                    <label className="flex items-center justify-between px-2 h-8 rounded-lg border border-slate-300 bg-white">
-                      <span>En</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={12}
-                        value={newW}
-                        onChange={(e) => setNewW(Number(e.target.value) || 2)}
-                        className="w-9 text-right font-mono font-bold focus:outline-none"
-                      />
-                    </label>
-                    <label className="flex items-center justify-between px-2 h-8 rounded-lg border border-slate-300 bg-white">
-                      <span>Boy</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={4}
-                        value={newH}
-                        onChange={(e) => setNewH(Number(e.target.value) || 2)}
-                        className="w-9 text-right font-mono font-bold focus:outline-none"
-                      />
-                    </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="flex items-center justify-between px-3 h-9 rounded-xl border border-slate-300 bg-white text-xs">
+                      <span className="text-slate-600 font-medium">Raf Katı</span>
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setNewRaf((r) => Math.max(1, r - 1))}
+                          className="w-6 h-6 rounded bg-slate-100 flex items-center justify-center font-bold cursor-pointer"
+                        >
+                          -
+                        </button>
+                        <span className="font-mono font-bold w-4 text-center">{newRaf}</span>
+                        <button
+                          type="button"
+                          onClick={() => setNewRaf((r) => Math.min(6, r + 1))}
+                          className="w-6 h-6 rounded bg-slate-100 flex items-center justify-center font-bold cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between px-3 h-9 rounded-xl border border-slate-300 bg-white text-xs">
+                      <span className="text-slate-600 font-medium">Bölme / Göz</span>
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setNewBolme((b) => Math.max(1, b - 1))}
+                          className="w-6 h-6 rounded bg-slate-100 flex items-center justify-center font-bold cursor-pointer"
+                        >
+                          -
+                        </button>
+                        <span className="font-mono font-bold w-4 text-center">{newBolme}</span>
+                        <button
+                          type="button"
+                          onClick={() => setNewBolme((b) => Math.min(8, b + 1))}
+                          className="w-6 h-6 rounded bg-slate-100 flex items-center justify-center font-bold cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      {SIZE_PRESETS.map((sp) => (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          onClick={() => setNewSizeId(sp.id)}
+                          className={`px-2.5 h-8 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                            newSizeId === sp.id
+                              ? "bg-[#1e4b75] border-[#1e4b75] text-white"
+                              : "bg-white border-slate-300 text-slate-700"
+                          }`}
+                        >
+                          {sp.label}
+                        </button>
+                      ))}
+                    </div>
+
                     <div className="flex items-center gap-1.5">
                       {ZONE_COLORS.map((c) => (
                         <button
@@ -656,19 +912,20 @@ export function WarehouseMapTab({
                           type="button"
                           onClick={() => setNewRenk(c)}
                           style={{ backgroundColor: c }}
-                          className={`w-6 h-6 rounded-full cursor-pointer ${
+                          className={`w-5 h-5 rounded-full cursor-pointer ${
                             newRenk === c ? "ring-2 ring-offset-1 ring-slate-900" : ""
                           }`}
                         />
                       ))}
                     </div>
-                    <button
-                      type="submit"
-                      className="h-9 px-4 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Alan Ekle
-                    </button>
                   </div>
+
+                  <button
+                    type="submit"
+                    className="w-full h-10 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" /> Haritaya Ekle ({suggestNextCode(zones, newTip)})
+                  </button>
                 </form>
               </div>
             )}
@@ -713,123 +970,123 @@ export function WarehouseMapTab({
                 )}
               </div>
 
-              {/* Stacked Shelf Levels (Top shelf down to Floor shelf) */}
+              {/* Stacked Shelf Levels */}
               <div className="flex flex-col gap-2">
-                {Array.from({ length: selectedZone.rafSayisi }, (_, i) => selectedZone.rafSayisi - i).map(
-                  (rafNo) => {
-                    const shelfItems = selectedZoneRecords.filter(
-                      (r) => (r.konum?.rafNo || 1) === rafNo
-                    );
-                    const isTargetShelf =
-                      highlightedProduct?.konum?.zoneId === selectedZone.id &&
-                      highlightedProduct?.konum?.rafNo === rafNo;
+                {Array.from(
+                  { length: selectedZone.rafSayisi },
+                  (_, i) => selectedZone.rafSayisi - i
+                ).map((rafNo) => {
+                  const shelfItems = selectedZoneRecords.filter(
+                    (r) => (r.konum?.rafNo || 1) === rafNo
+                  );
+                  const isTargetShelf =
+                    highlightedProduct?.konum?.zoneId === selectedZone.id &&
+                    highlightedProduct?.konum?.rafNo === rafNo;
 
-                    return (
-                      <div
-                        key={rafNo}
-                        className={`rounded-xl border p-2.5 flex flex-col gap-2 ${
-                          isTargetShelf
-                            ? "bg-amber-50/90 border-amber-400"
-                            : "bg-slate-50/70 border-slate-200/80"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
-                          <span className="inline-flex items-center gap-1">
-                            <Layers className="w-3.5 h-3.5 text-[#1e4b75]" />
-                            {rafNo}. Raf / Kat
-                            {isTargetShelf && (
-                              <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px]">
-                                Aranan Ürün Burada
-                              </span>
-                            )}
-                          </span>
-                          <span>{shelfItems.length} ürün</span>
+                  return (
+                    <div
+                      key={rafNo}
+                      className={`rounded-xl border p-2.5 flex flex-col gap-2 ${
+                        isTargetShelf
+                          ? "bg-amber-50/90 border-amber-400"
+                          : "bg-slate-50/70 border-slate-200/80"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
+                        <span className="inline-flex items-center gap-1">
+                          <Layers className="w-3.5 h-3.5 text-[#1e4b75]" />
+                          {rafNo}. Raf / Kat
+                          {isTargetShelf && (
+                            <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px]">
+                              Aranan Ürün Burada
+                            </span>
+                          )}
+                        </span>
+                        <span>{shelfItems.length} ürün</span>
+                      </div>
+
+                      {shelfItems.length === 0 ? (
+                        <div className="text-[11px] text-slate-400 italic pl-1">
+                          Bu rafta kayıtlı ürün yok.
                         </div>
-
-                        {shelfItems.length === 0 ? (
-                          <div className="text-[11px] text-slate-400 italic pl-1">
-                            Bu rafta kayıtlı ürün yok.
-                          </div>
-                        ) : (
-                          <div className="flex flex-col gap-1.5">
-                            {shelfItems.map((item) => {
-                              const isLow =
-                                item.stok === 0 ||
-                                (item.minStok !== undefined &&
-                                  item.minStok > 0 &&
-                                  item.stok <= item.minStok);
-                              return (
-                                <div
-                                  key={item.id}
-                                  className="bg-white rounded-xl border border-slate-200 p-2.5 flex items-center justify-between gap-2"
-                                >
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="font-bold text-xs text-slate-900">
-                                        {item.marka} {item.urunAdi}
-                                      </span>
-                                      {item.konum?.bolmeNo && (
-                                        <span className="px-1.5 py-0.5 rounded bg-[#eef5fc] text-[#1e4b75] font-mono text-[10px] font-bold">
-                                          Göz {item.konum.bolmeNo}
-                                        </span>
-                                      )}
-                                      {isLow && (
-                                        <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold">
-                                          Kritik
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
-                                      <span className="font-mono">{item.barkod}</span>
-                                      <span className="inline-flex items-center gap-0.5">
-                                        <Calendar className="w-3 h-3" />
-                                        {item.sonStokGirisTarihi || item.olusturmaTarihi}
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  {/* Quick Stock Control (-1 / count / +1 / edit) */}
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        onQuickAdjustStock(item, -1, "Haritadan hızlı çıkış")
-                                      }
-                                      disabled={item.stok <= 0}
-                                      className="w-7 h-7 rounded-lg border border-slate-300 bg-white hover:bg-red-50 hover:text-red-600 flex items-center justify-center cursor-pointer disabled:opacity-35"
-                                    >
-                                      <Minus className="w-3.5 h-3.5" />
-                                    </button>
-                                    <span className="w-8 text-center font-mono text-xs font-extrabold text-slate-900">
-                                      {item.stok}
+                      ) : (
+                        <div className="flex flex-col gap-1.5">
+                          {shelfItems.map((item) => {
+                            const isLow =
+                              item.stok === 0 ||
+                              (item.minStok !== undefined &&
+                                item.minStok > 0 &&
+                                item.stok <= item.minStok);
+                            return (
+                              <div
+                                key={item.id}
+                                className="bg-white rounded-xl border border-slate-200 p-2.5 flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-bold text-xs text-slate-900">
+                                      {item.marka} {item.urunAdi}
                                     </span>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        onQuickAdjustStock(item, 1, "Haritadan hızlı giriş")
-                                      }
-                                      className="w-7 h-7 rounded-lg border border-slate-300 bg-white hover:bg-emerald-50 hover:text-emerald-700 flex items-center justify-center cursor-pointer"
-                                    >
-                                      <Plus className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => onEditRecord(item)}
-                                      title="Ürünü düzenle"
-                                      className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-amber-600 flex items-center justify-center cursor-pointer"
-                                    >
-                                      <Pencil className="w-3.5 h-3.5" />
-                                    </button>
+                                    {item.konum?.bolmeNo && (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#eef5fc] text-[#1e4b75] font-mono text-[10px] font-bold">
+                                        Göz {item.konum.bolmeNo}
+                                      </span>
+                                    )}
+                                    {isLow && (
+                                      <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold">
+                                        Kritik
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
+                                    <span className="font-mono">{item.barkod}</span>
+                                    <span className="inline-flex items-center gap-0.5">
+                                      <Calendar className="w-3 h-3" />
+                                      {item.sonStokGirisTarihi || item.olusturmaTarihi}
+                                    </span>
                                   </div>
                                 </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  }
-                )}
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onQuickAdjustStock(item, -1, "Haritadan hızlı çıkış")
+                                    }
+                                    disabled={item.stok <= 0}
+                                    className="w-7 h-7 rounded-lg border border-slate-300 bg-white hover:bg-red-50 hover:text-red-600 flex items-center justify-center cursor-pointer disabled:opacity-35"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <span className="w-8 text-center font-mono text-xs font-extrabold text-slate-900">
+                                    {item.stok}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onQuickAdjustStock(item, 1, "Haritadan hızlı giriş")
+                                    }
+                                    className="w-7 h-7 rounded-lg border border-slate-300 bg-white hover:bg-emerald-50 hover:text-emerald-700 flex items-center justify-center cursor-pointer"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onEditRecord(item)}
+                                    title="Ürünü düzenle"
+                                    className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-amber-600 flex items-center justify-center cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -841,12 +1098,10 @@ export function WarehouseMapTab({
           ===================================================================== */}
       {subView === "critical" && (
         <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
-              <AlertTriangle className="w-4 h-4 text-red-600" />
-              Kritik & Tükenen Stoklar ({criticalRecords.length})
-            </h2>
-          </div>
+          <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4 text-red-600" />
+            Kritik & Tükenen Stoklar ({criticalRecords.length})
+          </h2>
 
           {criticalRecords.length === 0 ? (
             <div className="py-8 text-center flex flex-col items-center gap-2 text-slate-500">

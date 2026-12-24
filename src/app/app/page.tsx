@@ -775,6 +775,16 @@ export default function StokNetApp() {
     showToast(`Depolama alanı eklendi: ${zone.kod} (${zone.ad})`, "success");
   };
 
+  const handleUpdateZone = (updated: StorageZone) => {
+    if (requireRegisteredAccount("Depo haritasını düzenlemek için ücretsiz hesabınızı oluşturun.")) {
+      return;
+    }
+    mutateTenant((t) => ({
+      ...t,
+      storageZones: (t.storageZones || []).map((z) => (z.id === updated.id ? updated : z)),
+    }));
+  };
+
   const handleDeleteZone = (zoneId: string) => {
     if (requireRegisteredAccount("Depo alanlarını silmek için ücretsiz hesabınızı oluşturun.")) {
       return;
@@ -2627,6 +2637,7 @@ export default function StokNetApp() {
               onClearHighlight={() => setHighlightProductId(null)}
               onDemoBlocked={(reason) => setDemoPromptReason(reason)}
               onAddZone={handleAddZone}
+              onUpdateZone={handleUpdateZone}
               onDeleteZone={handleDeleteZone}
               onApplyPreset={handleApplyZonePreset}
               onQuickAdjustStock={handleQuickAdjustStock}
