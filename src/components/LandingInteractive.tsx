@@ -262,10 +262,10 @@ export function LandingInteractive() {
               className="w-9 h-9 rounded-xl shadow-xs shrink-0"
             />
             <div className="flex items-center">
-              <span className="font-extrabold text-lg tracking-tight text-[#131e33]">
-                stok<span className="text-[#16a34a]">net</span>
+              <span className="font-extrabold text-lg tracking-tight text-[#131e33] dark:text-white">
+                stok<span className="text-[#16a34a] dark:text-emerald-400">net</span>
               </span>
-              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold align-middle hidden sm:inline">
+              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-400/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold align-middle hidden sm:inline">
                 SaaS
               </span>
             </div>
@@ -1250,8 +1250,8 @@ export function LandingInteractive() {
           <div className="flex items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/icon-192.svg" alt="StokNet" className="w-6 h-6 rounded-md" />
-            <span className="font-extrabold text-[#131e33] text-sm">
-              stok<span className="text-[#16a34a]">net</span>
+            <span className="font-extrabold text-[#131e33] dark:text-white text-sm">
+              stok<span className="text-[#16a34a] dark:text-emerald-400">net</span>
             </span>
             <span>·</span>
             <span>

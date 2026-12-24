@@ -1218,15 +1218,15 @@ export function WarehouseMapTab({
                   return (
                     <div
                       key={rafNo}
-                      className={`rounded-xl border p-2.5 flex flex-col gap-2 ${
+                      className={`rounded-xl border p-3 flex flex-col gap-2 ${
                         isTargetShelf
-                          ? "bg-amber-50/90 border-amber-400"
-                          : "bg-slate-50/70 border-slate-200/80"
+                          ? "bg-amber-50 dark:bg-amber-950/50 border-amber-400 dark:border-amber-500/70"
+                          : "bg-slate-50 dark:bg-[#172236] border-slate-200 dark:border-slate-700/80"
                       }`}
                     >
-                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
-                        <span className="inline-flex items-center gap-1">
-                          <Layers className="w-3.5 h-3.5 text-[#1e4b75]" />
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-100">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Layers className="w-3.5 h-3.5 text-[#1e4b75] dark:text-sky-400" />
                           {rafNo}. Raf / Kat
                           {isTargetShelf && (
                             <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px]">
@@ -1234,11 +1234,13 @@ export function WarehouseMapTab({
                             </span>
                           )}
                         </span>
-                        <span>{shelfItems.length} ürün</span>
+                        <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 font-semibold">
+                          {shelfItems.length} ürün
+                        </span>
                       </div>
 
                       {shelfItems.length === 0 ? (
-                        <div className="text-[11px] text-slate-400 italic pl-1">
+                        <div className="text-xs text-slate-500 dark:text-slate-400 italic pl-1">
                           Bu rafta kayıtlı ürün yok.
                         </div>
                       ) : (
@@ -1252,7 +1254,7 @@ export function WarehouseMapTab({
                             return (
                               <div
                                 key={item.id}
-                                className="bg-white rounded-xl border border-slate-200 p-2.5 flex items-center justify-between gap-2"
+                                className="bg-white dark:bg-[#0f172a] rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 flex items-center justify-between gap-2"
                               >
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5 flex-wrap">
