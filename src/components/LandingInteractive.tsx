@@ -22,6 +22,9 @@ import {
   Monitor,
   Globe,
   Layers,
+  MapPin,
+  Box,
+  ScanBarcode,
 } from "lucide-react";
 import { useAppPreferences } from "@/lib/theme-lang";
 import { FAQ_ITEMS } from "@/lib/landing-data";
@@ -239,26 +242,30 @@ export function LandingInteractive() {
   const isEn = resolvedLang === "en";
   const [activeScreenIdx, setActiveScreenIdx] = useState(0);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [previewMap3d, setPreviewMap3d] = useState(true);
 
   const activeScreen = SCREEN_TOUR[activeScreenIdx] || SCREEN_TOUR[0];
 
   return (
-    <div className="min-h-dvh bg-[#eff3f7] text-slate-900 flex flex-col">
+    <div className="min-h-dvh bg-[#eff3f7] text-slate-900 flex flex-col overflow-x-hidden">
       {/* =====================================================================
           STICKY MARKETING NAVBAR
           ===================================================================== */}
       <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
-          {/* Brand */}
-          <Link href="/" className="flex items-center gap-2.5 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-[#1e4b75] text-white flex items-center justify-center shadow-xs">
-              <Layers className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="font-extrabold text-lg tracking-tight text-[#1e4b75]">
-                StokNet
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-2 sm:gap-3">
+          {/* Brand Logo */}
+          <Link href="/" className="flex items-center gap-2 shrink-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/icon-192.svg"
+              alt="StokNet Logo"
+              className="w-9 h-9 rounded-xl shadow-xs shrink-0"
+            />
+            <div className="flex items-center">
+              <span className="font-extrabold text-lg tracking-tight text-[#131e33]">
+                stok<span className="text-[#16a34a]">net</span>
               </span>
-              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold align-middle">
+              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold align-middle hidden sm:inline">
                 SaaS
               </span>
             </div>
@@ -547,6 +554,164 @@ export function LandingInteractive() {
               <p className="text-xs text-slate-500 mt-3 font-medium text-center">
                 {isEn ? activeScreen.altEn : activeScreen.altTr}
               </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =====================================================================
+          KURUMSAL 2D / 3D DEPO & REYON HARİTASI + BARKODLA NOKTA ATIŞI BULUCU
+          ===================================================================== */}
+      <section className="py-14 sm:py-20 bg-white border-b border-slate-200/80">
+        <div className="max-w-6xl mx-auto px-4 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-6 flex flex-col gap-4">
+            <span className="inline-flex items-center gap-1.5 self-start px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">
+              <MapPin className="w-3.5 h-3.5" />
+              {isEn ? "Enterprise 2D / 3D Spatial WMS" : "Kurumsal 2D / 3D Depo & Reyon Haritası"}
+            </span>
+            <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 leading-tight">
+              {isEn
+                ? "Pinpoint Any Product by Barcode in 2D / 3D"
+                : "Barkodu Okut, Hangi Reyonda ve Kaçıncı Rafta Olduğunu Anında Gör"}
+            </h2>
+            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+              {isEn
+                ? "Design your store aisles, shelves, pallet zones, drawers, or cold rooms with drag-and-drop right from your phone. Scan any barcode in Records or Map to see exact shelf location, entry date, and live stock."
+                : "Sadece sayıp Excel'e atmaktan çok fazlası: Perakende mağaza, toptan satış deposu veya e-ticaret raflarınızı mobilden sürükle-bırak ile çizin. Ürün kaydederken reyon/raf/göz seçin; ararken kamerayla barkodu okutun, ürünün nerede olduğunu, stoğunu ve giriş tarihini nokta atışı görün."}
+            </p>
+            <ul className="space-y-2 text-xs sm:text-sm text-slate-700 font-medium">
+              <li className="flex items-start gap-2">
+                <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>
+                  {isEn
+                    ? "Mobile drag-and-drop layout builder for aisles, shelves, pallets, drawers & cold rooms"
+                    : "Mobilden sürükle-bırak, döndür ve tek tıkla çoğalt: Reyon, Raf, Palet, Vitrin, Çekmece, Soğuk Hava"}
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>
+                  {isEn
+                    ? "Camera barcode search in both Records and Map with instant shelf pinpoint"
+                    : "Kayıtlar ve Harita aramasında canlı barkod okuyucu — barkodu okut, 3D rafta yerini gör"}
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>
+                  {isEn
+                    ? "Critical stock alerts, 1-tap +1/-1 stock control, and full movement history"
+                    : "Kritik stok uyarısı, haritadan/kayıtlardan -1/+1 stok kontrolü ve canlı hareket günlüğü"}
+                </span>
+              </li>
+            </ul>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Link
+                href="/app?demo=1"
+                className="h-11 px-5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white font-bold text-xs sm:text-sm inline-flex items-center gap-2 shadow-xs"
+              >
+                <ScanBarcode className="w-4 h-4 text-amber-300" />
+                {isEn ? "Test 2D/3D Map in Live Demo" : "2D/3D Haritayı Canlı Demoda Dene"}
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+          </div>
+
+          {/* Interactive Mini 2D/3D Map Preview Card */}
+          <div className="lg:col-span-6">
+            <div className="rounded-3xl border border-slate-200 bg-slate-50 p-4 sm:p-5 shadow-md flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-[#1e4b75]">
+                  <Layers className="w-4 h-4" />
+                  <span>{previewMap3d ? "3D İzometrik Görünüm" : "2D Kuşbakışı Plan"}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMap3d((v) => !v)}
+                  className="px-3 py-1.5 rounded-xl bg-[#1e4b75] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Box className="w-3.5 h-3.5" />
+                  {previewMap3d ? "2D'ye Geç" : "3D'ye Geç"}
+                </button>
+              </div>
+
+              <div
+                className="relative w-full rounded-2xl border border-slate-200 bg-slate-100/90 dark:bg-slate-900 overflow-hidden py-8 px-3"
+                style={{
+                  backgroundImage:
+                    "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.35) 1px, transparent 0)",
+                  backgroundSize: "14px 14px",
+                }}
+              >
+                <div
+                  className="relative mx-auto transition-transform duration-500"
+                  style={{
+                    width: "100%",
+                    maxWidth: "420px",
+                    aspectRatio: "12 / 7",
+                    transform: previewMap3d
+                      ? "perspective(900px) rotateX(48deg) rotateZ(-26deg) scale(0.86)"
+                      : "none",
+                  }}
+                >
+                  {[
+                    { kod: "A-01", ad: "Elektrik Reyonu", x: 0, y: 0, w: 4, h: 2, bg: "#1e4b75", info: "4 Raf · 128 adet", pin: true },
+                    { kod: "B-01", ad: "Hırdavat Rafı", x: 4, y: 0, w: 4, h: 2, bg: "#0f766e", info: "5 Raf · 340 adet", pin: false },
+                    { kod: "C-01", ad: "Kilit Çekmece", x: 8, y: 0, w: 4, h: 2, bg: "#b45309", info: "3 Raf · 96 adet", pin: false },
+                    { kod: "P-01", ad: "Boya Palet Alanı", x: 0, y: 3, w: 6, h: 3, bg: "#6d28d9", info: "2 Kat · 210 adet", pin: false },
+                    { kod: "D-01", ad: "Yedek Depo", x: 6, y: 3, w: 6, h: 3, bg: "#334155", info: "4 Raf · 480 adet", pin: false },
+                  ].map((z) => (
+                    <div
+                      key={z.kod}
+                      style={{
+                        position: "absolute",
+                        left: `${(z.x / 12) * 100}%`,
+                        top: `${(z.y / 7) * 100}%`,
+                        width: `${(z.w / 12) * 100}%`,
+                        height: `${(z.h / 7) * 100}%`,
+                        padding: "3px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          backgroundColor: z.bg,
+                          boxShadow: previewMap3d
+                            ? "10px 14px 0px rgba(15,23,42,0.32)"
+                            : undefined,
+                        }}
+                        className={`w-full h-full rounded-xl p-2 text-white flex flex-col justify-between ${
+                          z.pin ? "ring-2 ring-amber-400" : ""
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-[10px] font-extrabold bg-black/25 px-1.5 py-0.5 rounded">
+                            {z.kod}
+                          </span>
+                          {z.pin && (
+                            <span className="px-1 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-black">
+                              📍 Raf 3
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-bold truncate">{z.ad}</div>
+                          <div className="text-[9px] text-white/80 truncate">{z.info}</div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-white border border-slate-200 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-slate-800 truncate">
+                  📍 Cata 50W LED Projektör · A-01 · Raf 3 · Göz 2
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 font-bold text-[10px] shrink-0">
+                  Kritik: 4 adet
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -1083,12 +1248,16 @@ export function LandingInteractive() {
       <footer className="bg-white border-t border-slate-200 py-8">
         <div className="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <div className="flex items-center gap-2">
-            <span className="font-extrabold text-[#1e4b75] text-sm">StokNet</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icon-192.svg" alt="StokNet" className="w-6 h-6 rounded-md" />
+            <span className="font-extrabold text-[#131e33] text-sm">
+              stok<span className="text-[#16a34a]">net</span>
+            </span>
             <span>·</span>
             <span>
               {isEn
-                ? "Mobile Inventory, Vision OCR, Excel & Google Sheets SaaS"
-                : "Mobil Stok Girişi, Vision OCR, Excel & Google E-Tablolar SaaS"}
+                ? "Mobile Inventory, 2D/3D Map, Vision OCR & Google Sheets SaaS"
+                : "Hızlı Stok Kontrolü, 2D/3D Harita, Vision OCR & Google E-Tablolar SaaS"}
             </span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4 font-semibold">

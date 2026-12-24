@@ -1620,7 +1620,7 @@ export default function StokNetApp() {
   const displayRowNumber = draft.editingId ?? nextRowId;
 
   return (
-    <div className="min-h-dvh bg-[#eff3f7] text-slate-900 flex flex-col">
+    <div className="min-h-dvh bg-[#eff3f7] text-slate-900 flex flex-col overflow-x-hidden">
       {/* Hidden File Inputs */}
       <input
         ref={barcodeFileRef}
@@ -1808,8 +1808,14 @@ export default function StokNetApp() {
           ===================================================================== */}
       <header className="sticky top-0 z-30 bg-[#1e4b75] text-white shadow-sm safe-top no-print">
         <div className="max-w-xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
-          {/* Left: User + Status Pill */}
+          {/* Left: Logo + User + Status Pill */}
           <div className="flex items-center gap-1.5 min-w-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/icon-192.svg"
+              alt="StokNet"
+              className="w-7 h-7 rounded-lg shrink-0"
+            />
             <button
               type="button"
               onClick={() => setActiveTab("sistem")}

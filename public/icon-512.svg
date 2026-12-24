@@ -1,10 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="108" fill="#09090b"/>
-  <rect x="24" y="24" width="464" height="464" rx="84" fill="none" stroke="#27272a" stroke-width="8"/>
-  <!-- Gold Hexagon / Hardware Box Symbol -->
-  <path d="M256 96 L416 188 L416 372 L256 464 L96 372 L96 188 Z" fill="none" stroke="#D4AF37" stroke-width="20" stroke-linejoin="round"/>
-  <path d="M256 96 L256 464" fill="none" stroke="#D4AF37" stroke-width="16" stroke-linecap="round"/>
-  <path d="M96 188 L256 280 L416 188" fill="none" stroke="#D4AF37" stroke-width="16" stroke-linejoin="round"/>
-  <!-- Inner Subtle Accent Core -->
-  <circle cx="256" cy="280" r="16" fill="#F59E0B"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="108" fill="#F4F6F9"/>
+  <rect x="128" y="102" width="256" height="74" rx="32" fill="#FF7315"/>
+  <rect x="102" y="160" width="308" height="218" rx="52" fill="#131E33"/>
+  <rect x="208" y="224" width="96" height="26" rx="13" fill="#FFFFFF"/>
+  <circle cx="362" cy="336" r="80" fill="#16A34A"/>
+  <path d="M328 336L352 360L398 310" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

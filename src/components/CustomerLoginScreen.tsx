@@ -154,13 +154,18 @@ export function CustomerLoginScreen({
       </div>
 
       <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden">
-        {/* Header */}
+        {/* Header with Official StokNet Logo */}
         <div className="bg-[#1e4b75] text-white px-5 py-4 flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-            <Building2 className="w-6 h-6 text-white" />
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/icon-192.svg"
+            alt="StokNet Logo"
+            className="w-11 h-11 rounded-xl shadow-sm shrink-0"
+          />
           <div>
-            <h1 className="font-bold text-lg leading-tight">{t("appTitle")}</h1>
+            <h1 className="font-extrabold text-lg leading-tight tracking-tight">
+              stok<span className="text-emerald-300">net</span>
+            </h1>
             <p className="text-xs text-white/80">{t("loginSubtitle")}</p>
           </div>
         </div>

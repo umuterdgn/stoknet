@@ -72,7 +72,7 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: "/icon-192.svg",
-    apple: "/icon-192.svg",
+    apple: "/logo.png",
   },
 };
 

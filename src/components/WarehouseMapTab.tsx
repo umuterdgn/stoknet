@@ -25,6 +25,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Maximize2,
+  ScanBarcode,
+  Copy,
 } from "lucide-react";
 import {
   formatLocationLabel,
@@ -33,6 +35,7 @@ import {
   type StorageZone,
   type StorageZoneType,
 } from "@/types/inventory";
+import { BarcodeScannerModal } from "@/components/BarcodeScannerModal";
 
 export const ZONE_TYPE_LABELS: Record<StorageZoneType, string> = {
   reyon: "Reyon",
@@ -57,6 +60,7 @@ const ZONE_COLORS = [
 ];
 
 const SIZE_PRESETS = [
+  { id: "slim", label: "İnce Reyon", w: 2, h: 4 },
   { id: "sm", label: "Küçük", w: 3, h: 2 },
   { id: "md", label: "Orta", w: 4, h: 2 },
   { id: "lg", label: "Geniş", w: 6, h: 2 },
@@ -64,7 +68,7 @@ const SIZE_PRESETS = [
 ] as const;
 
 const GRID_COLS = 12;
-const GRID_ROWS = 7;
+const BASE_GRID_ROWS = 8;
 
 const FLOOR_PRESETS: Record<string, { label: string; zones: StorageZone[] }> = {
   perakende: {
@@ -105,12 +109,13 @@ function findFreeSpot(zones: StorageZone[], w: number, h: number): { x: number; 
       (z) => x < z.x + z.w && x + w > z.x && y < z.y + z.h && y + h > z.y
     );
 
-  for (let y = 0; y <= GRID_ROWS - h; y++) {
+  const maxSearchY = Math.max(BASE_GRID_ROWS, ...zones.map((z) => z.y + z.h)) + 4;
+  for (let y = 0; y <= maxSearchY; y++) {
     for (let x = 0; x <= GRID_COLS - w; x++) {
       if (!overlaps(x, y)) return { x, y };
     }
   }
-  return { x: 0, y: Math.max(0, GRID_ROWS - h) };
+  return { x: 0, y: maxSearchY };
 }
 
 function suggestNextCode(zones: StorageZone[], tip: StorageZoneType): string {
@@ -185,15 +190,22 @@ export function WarehouseMapTab({
   const [searchQuery, setSearchQuery] = useState("");
   const [manualZoneId, setManualZoneId] = useState<string | null>(null);
   const [editMode, setEditMode] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   // Drag & resize state for touch/mouse editing
   const gridRef = useRef<HTMLDivElement | null>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
 
+  // Dynamic expandable rows so large warehouses can add unlimited aisles/zones
+  const gridRows = useMemo(() => {
+    const maxBottom = zones.reduce((acc, z) => Math.max(acc, z.y + z.h), 0);
+    return Math.max(BASE_GRID_ROWS, maxBottom + (editMode ? 2 : 1));
+  }, [zones, editMode]);
+
   // Simplified Add Zone form (no X/Y/W/H coordinates!)
   const [newAd, setNewAd] = useState("");
   const [newTip, setNewTip] = useState<StorageZoneType>("reyon");
-  const [newSizeId, setNewSizeId] = useState<"sm" | "md" | "lg" | "xl">("md");
+  const [newSizeId, setNewSizeId] = useState<"slim" | "sm" | "md" | "lg" | "xl">("md");
   const [newRaf, setNewRaf] = useState(4);
   const [newBolme, setNewBolme] = useState(4);
   const [newRenk, setNewRenk] = useState(ZONE_COLORS[0]);
@@ -294,19 +306,19 @@ export function WarehouseMapTab({
     if (!dragState || !gridRef.current) return;
     const rect = gridRef.current.getBoundingClientRect();
     const cellW = rect.width / GRID_COLS;
-    const cellH = rect.height / GRID_ROWS;
+    const cellH = rect.height / gridRows;
     const dx = Math.round((e.clientX - dragState.startClientX) / cellW);
     const dy = Math.round((e.clientY - dragState.startClientY) / cellH);
 
     if (dragState.mode === "move") {
       const nextX = Math.max(0, Math.min(GRID_COLS - dragState.origW, dragState.origX + dx));
-      const nextY = Math.max(0, Math.min(GRID_ROWS - dragState.origH, dragState.origY + dy));
+      const nextY = Math.max(0, Math.min(gridRows - dragState.origH, dragState.origY + dy));
       if (nextX !== dragState.curX || nextY !== dragState.curY) {
         setDragState((prev) => (prev ? { ...prev, curX: nextX, curY: nextY } : null));
       }
     } else {
-      const nextW = Math.max(2, Math.min(GRID_COLS - dragState.origX, dragState.origW + dx));
-      const nextH = Math.max(1, Math.min(GRID_ROWS - dragState.origY, dragState.origH + dy));
+      const nextW = Math.max(1, Math.min(GRID_COLS - dragState.origX, dragState.origW + dx));
+      const nextH = Math.max(1, Math.min(6, Math.min(gridRows - dragState.origY, dragState.origH + dy)));
       if (nextW !== dragState.curW || nextH !== dragState.curH) {
         setDragState((prev) => (prev ? { ...prev, curW: nextW, curH: nextH } : null));
       }
@@ -340,11 +352,31 @@ export function WarehouseMapTab({
       onDemoBlocked("Depo alanlarını düzenlemek için ücretsiz hesabınızı oluşturun.");
       return;
     }
-    const nextW = Math.max(2, Math.min(GRID_COLS, patch.w ?? selectedZone.w));
-    const nextH = Math.max(1, Math.min(GRID_ROWS, patch.h ?? selectedZone.h));
+    const nextW = Math.max(1, Math.min(GRID_COLS, patch.w ?? selectedZone.w));
+    const nextH = Math.max(1, Math.min(6, patch.h ?? selectedZone.h));
     const nextX = Math.max(0, Math.min(GRID_COLS - nextW, patch.x ?? selectedZone.x));
-    const nextY = Math.max(0, Math.min(GRID_ROWS - nextH, patch.y ?? selectedZone.y));
+    const nextY = Math.max(0, patch.y ?? selectedZone.y);
     onUpdateZone({ ...selectedZone, ...patch, x: nextX, y: nextY, w: nextW, h: nextH });
+  };
+
+  const handleDuplicateSelectedZone = () => {
+    if (!selectedZone) return;
+    if (isDemoMode && onDemoBlocked) {
+      onDemoBlocked("Reyon / alan çoğaltmak için ücretsiz hesabınızı oluşturun.");
+      return;
+    }
+    const spot = findFreeSpot(zones, selectedZone.w, selectedZone.h);
+    const nextKod = suggestNextCode(zones, selectedZone.tip);
+    const clone: StorageZone = {
+      ...selectedZone,
+      id: `zone_${Date.now()}`,
+      kod: nextKod,
+      ad: `${selectedZone.ad} (${nextKod})`,
+      x: spot.x,
+      y: spot.y,
+    };
+    onAddZone(clone);
+    setManualZoneId(clone.id);
   };
 
   const handleAddZoneSubmit = (e: React.FormEvent) => {
@@ -377,6 +409,19 @@ export function WarehouseMapTab({
 
   return (
     <div className="flex flex-col gap-3 pb-24">
+      <BarcodeScannerModal
+        open={scannerOpen}
+        title="Barkod Okut & Haritada Bul"
+        onDetected={(code) => {
+          setSearchQuery(code);
+          const matched = records.find((r) => r.barkod === code);
+          if (matched?.konum?.zoneId) {
+            setManualZoneId(matched.konum.zoneId);
+          }
+        }}
+        onClose={() => setScannerOpen(false)}
+      />
+
       {/* Top Sub-navigation: Harita | Kritik Stok | Hareketler */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-2 grid grid-cols-3 gap-1.5">
         <button
@@ -426,17 +471,37 @@ export function WarehouseMapTab({
         <>
           {/* Pinpoint Product Search Card */}
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3 flex flex-col gap-2.5">
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <div className="relative flex-1 min-w-0">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Nokta atışı ürün bul (barkod, marka, ürün, reyon)..."
-                  className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75]"
+                  placeholder="Barkod, marka, ürün, reyon bul..."
+                  className="w-full h-10 pl-9 pr-7 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75]"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Temizle"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
+
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                title="Barkod Okut & Haritada Bul"
+                aria-label="Barkod Okut & Haritada Bul"
+                className="h-10 px-2.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-bold inline-flex items-center justify-center gap-1 shrink-0 cursor-pointer active:scale-95 transition-all"
+              >
+                <ScanBarcode className="w-4 h-4" />
+              </button>
 
               {/* 2D / 3D View Switcher */}
               <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-0.5 shrink-0">
@@ -566,15 +631,15 @@ export function WarehouseMapTab({
 
             {/* 2D / 3D Floor Viewport */}
             <div
-              className={`relative w-full rounded-2xl border border-slate-200 bg-slate-100/80 overflow-hidden transition-all duration-300 ${
+              className={`relative w-full rounded-2xl border border-slate-200 bg-slate-100/80 dark:bg-slate-900/90 overflow-hidden transition-all duration-300 ${
                 effectiveViewMode === "3d" ? "py-10 px-3" : "p-2.5"
               }`}
               style={{
                 backgroundImage: editMode
                   ? "linear-gradient(to right, rgba(148,163,184,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.22) 1px, transparent 1px)"
-                  : "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.35) 1px, transparent 0)",
+                  : "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.3) 1px, transparent 0)",
                 backgroundSize: editMode
-                  ? `calc(100% / ${GRID_COLS}) calc(100% / ${GRID_ROWS})`
+                  ? `calc(100% / ${GRID_COLS}) calc(100% / ${gridRows})`
                   : "16px 16px",
               }}
             >
@@ -587,11 +652,11 @@ export function WarehouseMapTab({
                 style={{
                   width: "100%",
                   maxWidth: "480px",
-                  aspectRatio: `${GRID_COLS} / ${GRID_ROWS}`,
+                  aspectRatio: `${GRID_COLS} / ${gridRows}`,
                   touchAction: editMode ? "none" : "auto",
                   transform:
                     effectiveViewMode === "3d"
-                      ? "perspective(950px) rotateX(48deg) rotateZ(-26deg) scale(0.86)"
+                      ? "perspective(950px) rotateX(48deg) rotateZ(-26deg) scale(0.84)"
                       : "none",
                   transformStyle: "preserve-3d",
                 }}
@@ -627,9 +692,9 @@ export function WarehouseMapTab({
                       style={{
                         position: "absolute",
                         left: `${(gx / GRID_COLS) * 100}%`,
-                        top: `${(gy / GRID_ROWS) * 100}%`,
+                        top: `${(gy / gridRows) * 100}%`,
                         width: `${(gw / GRID_COLS) * 100}%`,
-                        height: `${(gh / GRID_ROWS) * 100}%`,
+                        height: `${(gh / gridRows) * 100}%`,
                         padding: "3px",
                         zIndex: isDraggingThis ? 30 : isSelected ? 20 : 10,
                       }}
@@ -704,25 +769,178 @@ export function WarehouseMapTab({
             {/* Mobile-Friendly Selected Zone Quick Controls + Presets + Zero-Coordinate Add Form */}
             {editMode && isAdmin && (
               <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 flex flex-col gap-3.5">
-                {/* Selected Zone 1-Tap Touch Controls */}
+                {/* Selected Zone Flexible Controls (Inline Rename + Duplicate + Rotate + Fine Size + Arrows) */}
                 {selectedZone && (
                   <div className="rounded-xl bg-white border border-slate-200 p-3 flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-[#1e4b75] truncate">
-                        Seçili Alan: {selectedZone.kod} · {selectedZone.ad}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-[#1e4b75]">
+                        Seçili Alanı Düzenle ({selectedZone.kod})
                       </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateSelectedZone({ w: selectedZone.h, h: selectedZone.w })
-                        }
-                        className="px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer shrink-0"
-                      >
-                        <RotateCw className="w-3 h-3" /> Döndür
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleDuplicateSelectedZone}
+                          className="px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-bold text-emerald-800 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" /> Çoğalt
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSelectedZone({ w: selectedZone.h, h: selectedZone.w })
+                          }
+                          className="px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCw className="w-3 h-3" /> Döndür
+                        </button>
+                      </div>
                     </div>
 
-                    {/* Quick Nudge Arrows + Size Presets */}
+                    {/* Inline Name, Code & Type Edit */}
+                    <div className="grid grid-cols-12 gap-1.5">
+                      <input
+                        type="text"
+                        value={selectedZone.kod}
+                        onChange={(e) =>
+                          updateSelectedZone({ kod: e.target.value.toUpperCase() })
+                        }
+                        placeholder="Kod"
+                        className="col-span-3 h-9 px-2 rounded-lg border border-slate-300 bg-white text-xs font-mono font-bold"
+                      />
+                      <input
+                        type="text"
+                        value={selectedZone.ad}
+                        onChange={(e) => updateSelectedZone({ ad: e.target.value })}
+                        placeholder="Alan adı"
+                        className="col-span-5 h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
+                      />
+                      <select
+                        value={selectedZone.tip}
+                        onChange={(e) =>
+                          updateSelectedZone({ tip: e.target.value as StorageZoneType })
+                        }
+                        className="col-span-4 h-9 px-2 rounded-lg border border-slate-300 bg-white text-xs"
+                      >
+                        {Object.entries(ZONE_TYPE_LABELS).map(([k, label]) => (
+                          <option key={k} value={k}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Fine En/Boy & Raf/Göz Steppers */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
+                      <div className="flex items-center justify-between px-2 h-8 rounded-lg border border-slate-200 bg-slate-50">
+                        <span>Genişlik</span>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => updateSelectedZone({ w: selectedZone.w - 1 })}
+                            className="w-5 h-5 rounded bg-white border border-slate-300 font-bold cursor-pointer"
+                          >
+                            -
+                          </button>
+                          <span className="font-mono font-bold w-4 text-center">
+                            {selectedZone.w}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateSelectedZone({ w: selectedZone.w + 1 })}
+                            className="w-5 h-5 rounded bg-white border border-slate-300 font-bold cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between px-2 h-8 rounded-lg border border-slate-200 bg-slate-50">
+                        <span>Derinlik</span>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => updateSelectedZone({ h: selectedZone.h - 1 })}
+                            className="w-5 h-5 rounded bg-white border border-slate-300 font-bold cursor-pointer"
+                          >
+                            -
+                          </button>
+                          <span className="font-mono font-bold w-4 text-center">
+                            {selectedZone.h}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateSelectedZone({ h: selectedZone.h + 1 })}
+                            className="w-5 h-5 rounded bg-white border border-slate-300 font-bold cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between px-2 h-8 rounded-lg border border-slate-200 bg-slate-50">
+                        <span>Raf Katı</span>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSelectedZone({
+                                rafSayisi: Math.max(1, selectedZone.rafSayisi - 1),
+                              })
+                            }
+                            className="w-5 h-5 rounded bg-white border border-slate-300 font-bold cursor-pointer"
+                          >
+                            -
+                          </button>
+                          <span className="font-mono font-bold w-4 text-center">
+                            {selectedZone.rafSayisi}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSelectedZone({
+                                rafSayisi: Math.min(6, selectedZone.rafSayisi + 1),
+                              })
+                            }
+                            className="w-5 h-5 rounded bg-white border border-slate-300 font-bold cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between px-2 h-8 rounded-lg border border-slate-200 bg-slate-50">
+                        <span>Bölme</span>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSelectedZone({
+                                bolmeSayisi: Math.max(1, selectedZone.bolmeSayisi - 1),
+                              })
+                            }
+                            className="w-5 h-5 rounded bg-white border border-slate-300 font-bold cursor-pointer"
+                          >
+                            -
+                          </button>
+                          <span className="font-mono font-bold w-4 text-center">
+                            {selectedZone.bolmeSayisi}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSelectedZone({
+                                bolmeSayisi: Math.min(8, selectedZone.bolmeSayisi + 1),
+                              })
+                            }
+                            className="w-5 h-5 rounded bg-white border border-slate-300 font-bold cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Quick Nudge Arrows + Color + Size Presets */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="inline-flex items-center gap-1">
                         <button
@@ -759,25 +977,39 @@ export function WarehouseMapTab({
                         </button>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1">
-                        {SIZE_PRESETS.map((sp) => {
-                          const active = selectedZone.w === sp.w && selectedZone.h === sp.h;
-                          return (
-                            <button
-                              key={sp.id}
-                              type="button"
-                              onClick={() => updateSelectedZone({ w: sp.w, h: sp.h })}
-                              className={`px-2.5 h-8 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                                active
-                                  ? "bg-[#1e4b75] border-[#1e4b75] text-white"
-                                  : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
-                              }`}
-                            >
-                              {sp.label}
-                            </button>
-                          );
-                        })}
+                      <div className="flex items-center gap-1">
+                        {ZONE_COLORS.map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => updateSelectedZone({ renk: c })}
+                            style={{ backgroundColor: c }}
+                            className={`w-5 h-5 rounded-full cursor-pointer ${
+                              selectedZone.renk === c ? "ring-2 ring-offset-1 ring-slate-900" : ""
+                            }`}
+                          />
+                        ))}
                       </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1">
+                      {SIZE_PRESETS.map((sp) => {
+                        const active = selectedZone.w === sp.w && selectedZone.h === sp.h;
+                        return (
+                          <button
+                            key={sp.id}
+                            type="button"
+                            onClick={() => updateSelectedZone({ w: sp.w, h: sp.h })}
+                            className={`px-2.5 h-7 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                              active
+                                ? "bg-[#1e4b75] border-[#1e4b75] text-white"
+                                : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            {sp.label}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}

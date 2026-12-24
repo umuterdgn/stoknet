@@ -559,9 +559,12 @@ export default function SuperAdminPage() {
       <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4">
         <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden">
           <div className="bg-[#1e4b75] text-white p-5 flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center text-amber-300">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/icon-192.svg"
+              alt="StokNet Logo"
+              className="w-11 h-11 rounded-xl shadow-sm shrink-0"
+            />
             <div>
               <h1 className="font-bold text-base">StokNet SaaS</h1>
               <p className="text-xs text-white/80">Süper Admin Kontrol Paneli</p>
@@ -647,9 +650,12 @@ export default function SuperAdminPage() {
       <header className="sticky top-0 z-30 bg-[#1e4b75] text-white shadow-sm no-print">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center text-amber-300 shrink-0">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/icon-192.svg"
+              alt="StokNet"
+              className="w-9 h-9 rounded-xl shadow-xs shrink-0"
+            />
             <div className="min-w-0">
               <div className="font-bold text-sm sm:text-base leading-tight truncate">
                 StokNet SaaS · Süper Admin

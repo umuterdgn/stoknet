@@ -1,10 +1,23 @@
 "use client";
 
 import React, { useMemo, useRef, useState } from "react";
-import { Download, Upload, Tag, Pencil, Trash2, Search, MapPin, Plus, Minus } from "lucide-react";
+import {
+  Download,
+  Upload,
+  Tag,
+  Pencil,
+  Trash2,
+  Search,
+  MapPin,
+  Plus,
+  Minus,
+  ScanBarcode,
+  X,
+} from "lucide-react";
 import { formatLocationLabel, type ProductRecord } from "@/types/inventory";
 import { formatPrice } from "@/lib/barcode-utils";
 import { useAppPreferences } from "@/lib/theme-lang";
+import { BarcodeScannerModal } from "@/components/BarcodeScannerModal";
 
 interface RecordsTabProps {
   records: ProductRecord[];
@@ -33,6 +46,7 @@ export function RecordsTab({
 }: RecordsTabProps) {
   const { t } = useAppPreferences();
   const [query, setQuery] = useState("");
+  const [scannerOpen, setScannerOpen] = useState(false);
   const excelInputRef = useRef<HTMLInputElement | null>(null);
 
   const filtered = useMemo(() => {
@@ -40,7 +54,8 @@ export function RecordsTab({
     const sorted = [...records].sort((a, b) => b.id - a.id);
     if (!q) return sorted;
     return sorted.filter((r) => {
-      const hay = `${r.id} ${r.barkod} ${r.marka} ${r.urunAdi} ${r.olcu} ${r.kategori} ${r.urunGrubu} ${r.kullanici}`.toLocaleLowerCase(
+      const loc = formatLocationLabel(r.konum);
+      const hay = `${r.id} ${r.barkod} ${r.marka} ${r.urunAdi} ${r.olcu} ${r.kategori} ${r.urunGrubu} ${loc} ${r.kullanici}`.toLocaleLowerCase(
         "tr-TR"
       );
       return hay.includes(q);
@@ -49,6 +64,13 @@ export function RecordsTab({
 
   return (
     <div className="flex flex-col gap-3 pb-24">
+      <BarcodeScannerModal
+        open={scannerOpen}
+        title="Barkod Okut & Ürünü Bul"
+        onDetected={(code) => setQuery(code)}
+        onClose={() => setScannerOpen(false)}
+      />
+
       <input
         ref={excelInputRef}
         type="file"
@@ -61,17 +83,40 @@ export function RecordsTab({
         }}
       />
 
-      {/* Top Search & Action Card */}
+      {/* Top Search + Barcode Scanner & Action Card */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3 flex flex-col gap-2">
-        <div className="relative w-full">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("searchPlaceholder")}
-            className="w-full h-11 pl-9 pr-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
-          />
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("searchPlaceholder")}
+              className="w-full h-11 pl-9 pr-8 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75] focus:ring-2 focus:ring-[#1e4b75]/15"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Aramayı temizle"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setScannerOpen(true)}
+            title="Barkod Okutarak Ara"
+            aria-label="Barkod Okutarak Ara"
+            className="h-11 px-3 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shrink-0"
+          >
+            <ScanBarcode className="w-4 h-4" />
+            <span className="hidden sm:inline">Barkod Okut</span>
+          </button>
         </div>
 
         <div className="grid grid-cols-3 gap-2">
