@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
-  ShieldCheck,
   LayoutDashboard,
   Building2,
   Package,
