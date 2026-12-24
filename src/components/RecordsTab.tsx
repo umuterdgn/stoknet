@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useMemo, useRef, useState } from "react";
-import { Download, Upload, Tag, Pencil, Trash2, Search } from "lucide-react";
-import type { ProductRecord } from "@/types/inventory";
+import { Download, Upload, Tag, Pencil, Trash2, Search, MapPin, Plus, Minus } from "lucide-react";
+import { formatLocationLabel, type ProductRecord } from "@/types/inventory";
 import { formatPrice } from "@/lib/barcode-utils";
 import { useAppPreferences } from "@/lib/theme-lang";
 
@@ -15,6 +15,8 @@ interface RecordsTabProps {
   onPrintLabels: (items: ProductRecord[]) => void;
   onEditRecord: (record: ProductRecord) => void;
   onDeleteRecord: (record: ProductRecord) => void;
+  onLocateProduct?: (record: ProductRecord) => void;
+  onQuickAdjustStock?: (record: ProductRecord, delta: number, note?: string) => void;
 }
 
 export function RecordsTab({
@@ -26,6 +28,8 @@ export function RecordsTab({
   onPrintLabels,
   onEditRecord,
   onDeleteRecord,
+  onLocateProduct,
+  onQuickAdjustStock,
 }: RecordsTabProps) {
   const { t } = useAppPreferences();
   const [query, setQuery] = useState("");
@@ -120,8 +124,8 @@ export function RecordsTab({
             key={item.id}
             className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3.5 flex flex-col gap-2"
           >
-            {/* Top Badges Row: #39 | 2900000000322 | sistem */}
-            <div className="flex items-center flex-wrap gap-2">
+            {/* Top Badges Row: #39 | 2900000000322 | sistem | Konum | Kritik */}
+            <div className="flex items-center flex-wrap gap-1.5">
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#1e4b75] text-white text-xs font-bold">
                 #{item.id}
               </span>
@@ -130,6 +134,23 @@ export function RecordsTab({
               </span>
               {item.barkodTipi === "sistem" && (
                 <span className="text-xs text-slate-500 font-medium">sistem</span>
+              )}
+              {item.konum && (
+                <button
+                  type="button"
+                  onClick={() => onLocateProduct?.(item)}
+                  title="2D/3D Haritada Göster"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-bold cursor-pointer"
+                >
+                  <MapPin className="w-3 h-3" />
+                  {formatLocationLabel(item.konum)}
+                </button>
+              )}
+              {(item.stok === 0 ||
+                (item.minStok !== undefined && item.minStok > 0 && item.stok <= item.minStok)) && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-bold">
+                  Kritik Stok
+                </span>
               )}
             </div>
 
@@ -177,33 +198,60 @@ export function RecordsTab({
             </div>
 
             {/* Action Buttons Row */}
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => onPrintLabels([item])}
-                className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
-              >
-                <Tag className="w-3.5 h-3.5 text-amber-500" />
-                {t("label")}
-              </button>
+            <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+              {onQuickAdjustStock && (
+                <div className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl p-0.5">
+                  <button
+                    type="button"
+                    disabled={item.stok <= 0}
+                    onClick={() => onQuickAdjustStock(item, -1, "Kayıtlardan hızlı çıkış")}
+                    aria-label="Stok azalt"
+                    className="w-7 h-7 rounded-lg bg-white hover:bg-red-50 hover:text-red-600 text-slate-700 flex items-center justify-center cursor-pointer disabled:opacity-35"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="px-2 font-mono text-xs font-extrabold text-slate-900">
+                    {item.stok}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onQuickAdjustStock(item, 1, "Kayıtlardan hızlı giriş")}
+                    aria-label="Stok artır"
+                    className="w-7 h-7 rounded-lg bg-white hover:bg-emerald-50 hover:text-emerald-700 text-slate-700 flex items-center justify-center cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
 
-              <button
-                type="button"
-                onClick={() => onEditRecord(item)}
-                className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5 text-amber-500" />
-                {t("edit")}
-              </button>
+              <div className="flex items-center justify-end gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => onPrintLabels([item])}
+                  className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                >
+                  <Tag className="w-3.5 h-3.5 text-amber-500" />
+                  {t("label")}
+                </button>
 
-              <button
-                type="button"
-                onClick={() => onDeleteRecord(item)}
-                className="h-9 px-3 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-semibold inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                {t("delete")}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onEditRecord(item)}
+                  className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-amber-500" />
+                  {t("edit")}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onDeleteRecord(item)}
+                  className="h-9 px-3 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-semibold inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {t("delete")}
+                </button>
+              </div>
             </div>
           </div>
         ))

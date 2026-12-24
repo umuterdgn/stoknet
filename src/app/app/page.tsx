@@ -31,14 +31,20 @@ import {
   LogOut,
   Sparkles,
   UserPlus,
+  MapPin,
 } from "lucide-react";
 
 import {
+  DEFAULT_STORAGE_ZONES,
   DEFAULT_USERS,
   EMPTY_DRAFT,
+  formatLocationLabel,
   type AuditLogItem,
   type CategoryItem,
+  type ProductLocation,
   type ProductRecord,
+  type StockMovement,
+  type StorageZone,
   type SystemSettings,
   type UserItem,
   type UserRole,
@@ -80,11 +86,12 @@ import {
 import { LiveCameraBox, type LiveCameraHandle } from "@/components/LiveCameraBox";
 import { RecordsTab } from "@/components/RecordsTab";
 import { SystemTab } from "@/components/SystemTab";
+import { WarehouseMapTab } from "@/components/WarehouseMapTab";
 import { QrCodeModal } from "@/components/QrCodeModal";
 import { LabelPrintModal } from "@/components/LabelPrintModal";
 import { CustomerLoginScreen } from "@/components/CustomerLoginScreen";
 
-type ActiveTab = "giris" | "kayitlar" | "sistem";
+type ActiveTab = "giris" | "harita" | "kayitlar" | "sistem";
 type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
 
 const STEP_KEYS: Array<{ num: WizardStep; key: "step1Short" | "step2Short" | "step3Short" | "step4Short" | "step5Short" | "step6Short" }> = [
@@ -198,6 +205,7 @@ export default function StokNetApp() {
   );
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [printRecords, setPrintRecords] = useState<ProductRecord[]>([]);
+  const [highlightProductId, setHighlightProductId] = useState<number | null>(null);
   const appOrigin = initialClient.appOrigin;
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -305,6 +313,14 @@ export default function StokNetApp() {
 
   const records = useMemo(() => activeTenant?.records || [], [activeTenant]);
   const categories = useMemo(() => activeTenant?.categories || [], [activeTenant]);
+  const storageZones = useMemo(
+    () =>
+      activeTenant?.storageZones && activeTenant.storageZones.length > 0
+        ? activeTenant.storageZones
+        : DEFAULT_STORAGE_ZONES,
+    [activeTenant]
+  );
+  const movements = useMemo(() => activeTenant?.movements || [], [activeTenant]);
   const users = useMemo(() => activeTenant?.users || DEFAULT_USERS, [activeTenant]);
   const settings = activeTenant?.settings;
   const auditLogs = useMemo(() => activeTenant?.auditLogs || [], [activeTenant]);
@@ -721,11 +737,152 @@ export default function StokNetApp() {
     }
   };
 
-  // STEP 4: Category & Group helpers
+  // STEP 4: Category, Group & Spatial Location helpers
   const selectedCategoryObj = useMemo(
     () => categories.find((c) => c.ad === draft.kategori) || null,
     [categories, draft.kategori]
   );
+
+  const selectedZoneObj = useMemo(
+    () => storageZones.find((z) => z.id === draft.konumZoneId) || null,
+    [storageZones, draft.konumZoneId]
+  );
+
+  const draftLocation: ProductLocation | undefined = useMemo(() => {
+    if (!selectedZoneObj) return undefined;
+    return {
+      zoneId: selectedZoneObj.id,
+      zoneKod: selectedZoneObj.kod,
+      zoneAd: selectedZoneObj.ad,
+      rafNo: Math.max(1, Math.min(selectedZoneObj.rafSayisi, draft.konumRafNo || 1)),
+      bolmeNo: Math.max(1, Math.min(selectedZoneObj.bolmeSayisi, draft.konumBolmeNo || 1)),
+    };
+  }, [selectedZoneObj, draft.konumRafNo, draft.konumBolmeNo]);
+
+  // Warehouse Map Zone CRUD & Live Stock Control
+  const handleAddZone = (zone: StorageZone) => {
+    if (requireRegisteredAccount("Yeni depo / reyon alanı eklemek için ücretsiz hesabınızı oluşturun.")) {
+      return;
+    }
+    mutateTenant(
+      (t) => ({
+        ...t,
+        storageZones: [...(t.storageZones || []), zone],
+        auditLogs: appendTenantLog(t, "ayar", `Yeni alan eklendi: ${zone.kod} (${zone.ad})`),
+      }),
+      { islem: "alan_ekle", detay: `${zone.kod} · ${zone.ad}` }
+    );
+    showToast(`Depolama alanı eklendi: ${zone.kod} (${zone.ad})`, "success");
+  };
+
+  const handleDeleteZone = (zoneId: string) => {
+    if (requireRegisteredAccount("Depo alanlarını silmek için ücretsiz hesabınızı oluşturun.")) {
+      return;
+    }
+    const target = storageZones.find((z) => z.id === zoneId);
+    if (!target) return;
+    const ok = window.confirm(`"${target.kod} · ${target.ad}" alanı haritadan silinsin mi?`);
+    if (!ok) return;
+    mutateTenant(
+      (t) => ({
+        ...t,
+        storageZones: (t.storageZones || []).filter((z) => z.id !== zoneId),
+        auditLogs: appendTenantLog(t, "ayar", `Alan silindi: ${target.kod} (${target.ad})`),
+      }),
+      { islem: "alan_sil", detay: `${target.kod} · ${target.ad}` }
+    );
+    if (draft.konumZoneId === zoneId) {
+      setDraft((prev) => ({ ...prev, konumZoneId: "", konumRafNo: 1, konumBolmeNo: 1 }));
+    }
+    showToast(`Alan silindi: ${target.kod}`, "info");
+  };
+
+  const handleApplyZonePreset = (presetZones: StorageZone[], presetName: string) => {
+    if (requireRegisteredAccount("Hazır depo şablonu uygulamak için ücretsiz hesabınızı oluşturun.")) {
+      return;
+    }
+    const ok = window.confirm(
+      `"${presetName}" şablonu uygulansın mı? Mevcut harita alanları şablonla değiştirilecektir.`
+    );
+    if (!ok) return;
+    mutateTenant(
+      (t) => ({
+        ...t,
+        storageZones: presetZones,
+        auditLogs: appendTenantLog(t, "ayar", `Harita şablonu uygulandı: ${presetName}`),
+      }),
+      { islem: "harita_sablon", detay: presetName }
+    );
+    showToast(`"${presetName}" harita şablonu yüklendi!`, "success");
+  };
+
+  const handleQuickAdjustStock = async (
+    record: ProductRecord,
+    delta: number,
+    note?: string
+  ) => {
+    if (!activeTenant || !settings) return;
+    const oncekiStok = record.stok;
+    const yeniStok = Math.max(0, oncekiStok + delta);
+    if (yeniStok === oncekiStok) return;
+
+    const nowStr = formatDateTime();
+    const updatedRecord: ProductRecord = {
+      ...record,
+      stok: yeniStok,
+      sonStokGirisTarihi: delta > 0 ? nowStr : record.sonStokGirisTarihi || record.olusturmaTarihi,
+      guncellemeTarihi: nowStr,
+    };
+    const nextRecords = records.map((r) => (r.id === record.id ? updatedRecord : r));
+    const movement: StockMovement = {
+      id: `mov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      productId: record.id,
+      barkod: record.barkod,
+      urunBaslik: `${record.marka} ${record.urunAdi}`.trim(),
+      tip: delta > 0 ? "giris" : "cikis",
+      miktar: yeniStok - oncekiStok,
+      oncekiStok,
+      yeniStok,
+      konumMetni: formatLocationLabel(record.konum) || undefined,
+      aciklama: note,
+      kullanici: activeUser.ad,
+      tarih: nowStr,
+    };
+
+    mutateTenant(
+      (t) => ({
+        ...t,
+        records: nextRecords,
+        movements: [movement, ...(t.movements || [])].slice(0, 300),
+        auditLogs: appendTenantLog(
+          t,
+          "guncelle",
+          `Stok ${oncekiStok}→${yeniStok} (${record.marka} ${record.urunAdi})`,
+          record.id
+        ),
+      }),
+      {
+        islem: delta > 0 ? "stok_giris" : "stok_cikis",
+        detay: `${record.marka} ${record.urunAdi}: ${oncekiStok} → ${yeniStok}`,
+        hedefId: record.id,
+      }
+    );
+
+    const targetSheetId = settings.googleSheetId || sheetsConfig?.defaultSheetId || "";
+    if (
+      !isDemoMode &&
+      activeTenant.limitler.sheetsSenkron &&
+      sheetsConfig?.hasServiceAccount &&
+      targetSheetId
+    ) {
+      syncAllToSheets(nextRecords, targetSheetId, settings.googleSheetSayfa).catch(() => {});
+    }
+  };
+
+  const handleLocateProduct = (record: ProductRecord) => {
+    setHighlightProductId(record.id);
+    setActiveTab("harita");
+  };
 
   const handleAddCategory = () => {
     if (requireRegisteredAccount("Yeni kategori eklemek için ücretsiz hesabınızı oluşturun.")) return;
@@ -880,6 +1037,7 @@ export default function StokNetApp() {
     }
 
     const existing = isEditing ? records.find((r) => r.id === targetId) : undefined;
+    const parsedMinStok = draft.minStok.trim() ? Math.max(0, parseInt(draft.minStok, 10) || 0) : undefined;
 
     const record: ProductRecord = {
       id: targetId,
@@ -889,13 +1047,19 @@ export default function StokNetApp() {
       urunAdi: draft.urunAdi.trim(),
       olcu: draft.olcu.trim(),
       stok: Math.max(0, Number(draft.stok) || 0),
+      minStok: parsedMinStok,
       kategori: draft.kategori.trim(),
       urunGrubu: draft.urunGrubu.trim(),
+      konum: draftLocation,
       alisFiyati: parsePrice(draft.alisFiyati),
       satisFiyati: parsePrice(draft.satisFiyati),
       fotograf: draft.fotograf || undefined,
       kullanici: activeUser.ad,
       olusturmaTarihi: existing?.olusturmaTarihi || nowStr,
+      sonStokGirisTarihi:
+        !isEditing || (existing && Math.max(0, Number(draft.stok) || 0) > existing.stok)
+          ? nowStr
+          : existing?.sonStokGirisTarihi || existing?.olusturmaTarihi || nowStr,
       guncellemeTarihi: isEditing ? nowStr : undefined,
     };
 
@@ -903,10 +1067,46 @@ export default function StokNetApp() {
       ? records.map((r) => (r.id === targetId ? record : r))
       : [...records, record];
 
+    const prevStock = existing?.stok ?? 0;
+    const stockDelta = record.stok - prevStock;
+    const locationChanged =
+      isEditing && formatLocationLabel(existing?.konum) !== formatLocationLabel(record.konum);
+
+    const movement: StockMovement | null =
+      !isEditing || stockDelta !== 0 || locationChanged
+        ? {
+            id: `mov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            productId: targetId,
+            barkod: record.barkod,
+            urunBaslik: `${record.marka} ${record.urunAdi}`.trim(),
+            tip: !isEditing
+              ? "giris"
+              : locationChanged && stockDelta === 0
+                ? "transfer"
+                : stockDelta > 0
+                  ? "giris"
+                  : stockDelta < 0
+                    ? "cikis"
+                    : "sayim",
+            miktar: stockDelta,
+            oncekiStok: prevStock,
+            yeniStok: record.stok,
+            konumMetni: formatLocationLabel(record.konum) || undefined,
+            aciklama: !isEditing
+              ? "Yeni ürün girişi"
+              : locationChanged
+                ? `Konum güncellendi: ${formatLocationLabel(record.konum) || "Konumsuz"}`
+                : "Sayım güncellemesi",
+            kullanici: activeUser.ad,
+            tarih: nowStr,
+          }
+        : null;
+
     const logDetail = JSON.stringify({
       marka: record.marka,
       urun_adi: record.urunAdi || null,
       stok: record.stok,
+      konum: formatLocationLabel(record.konum) || null,
       barkod: record.barkod,
     });
 
@@ -914,6 +1114,9 @@ export default function StokNetApp() {
       (t) => ({
         ...t,
         records: nextRecords,
+        movements: movement
+          ? [movement, ...(t.movements || [])].slice(0, 300)
+          : t.movements || [],
         auditLogs: appendTenantLog(t, isEditing ? "guncelle" : "kaydet", logDetail, targetId),
       }),
       {
@@ -969,8 +1172,12 @@ export default function StokNetApp() {
       urunAdi: record.urunAdi,
       olcu: record.olcu,
       stok: record.stok,
+      minStok: record.minStok !== undefined ? String(record.minStok) : "",
       kategori: record.kategori,
       urunGrubu: record.urunGrubu,
+      konumZoneId: record.konum?.zoneId || "",
+      konumRafNo: record.konum?.rafNo || 1,
+      konumBolmeNo: record.konum?.bolmeNo || 1,
       alisFiyati: record.alisFiyati !== null ? String(record.alisFiyati) : "",
       satisFiyati: record.satisFiyati !== null ? String(record.satisFiyati) : "",
       fotograf: record.fotograf || "",
@@ -2003,6 +2210,22 @@ export default function StokNetApp() {
                     {t("reset")}
                   </button>
                 </div>
+
+                {/* Optional Critical Stock Threshold */}
+                <div className="pt-2 border-t border-slate-100">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Kritik Stok Uyarı Eşiği (isteğe bağlı)
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={draft.minStok}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, minStok: e.target.value }))}
+                    placeholder="Örn: 5 (bu adedin altına düşünce Harita'da uyarır)"
+                    className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1e4b75]"
+                  />
+                </div>
               </div>
             )}
 
@@ -2083,6 +2306,110 @@ export default function StokNetApp() {
                       >
                         <Plus className="w-4 h-4" /> {t("newGroup")}
                       </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Depo / Reyon / Raf Konum Seçici (2D/3D Haritaya Bağlı) */}
+                <div className="flex flex-col gap-2.5 pt-3 border-t border-slate-100">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-[#1e4b75] inline-flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5" />
+                      Depo / Reyon Konumu (2D/3D Harita)
+                    </label>
+                    {draftLocation && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+                        {formatLocationLabel(draftLocation)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {storageZones.map((zone) => {
+                      const selected = draft.konumZoneId === zone.id;
+                      return (
+                        <button
+                          key={zone.id}
+                          type="button"
+                          onClick={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              konumZoneId: selected ? "" : zone.id,
+                              konumRafNo: 1,
+                              konumBolmeNo: 1,
+                            }))
+                          }
+                          style={
+                            selected
+                              ? { backgroundColor: zone.renk, borderColor: zone.renk }
+                              : undefined
+                          }
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all active:scale-95 cursor-pointer ${
+                            selected
+                              ? "text-white shadow-xs"
+                              : "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
+                          }`}
+                        >
+                          <span className="font-mono mr-1">{zone.kod}</span>
+                          <span className="font-medium opacity-90">{zone.ad}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedZoneObj && (
+                    <div className="grid grid-cols-2 gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                      <div>
+                        <span className="block text-[11px] font-semibold text-slate-600 mb-1.5">
+                          Raf / Kat (1–{selectedZoneObj.rafSayisi})
+                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          {Array.from({ length: selectedZoneObj.rafSayisi }, (_, i) => i + 1).map(
+                            (rNo) => (
+                              <button
+                                key={rNo}
+                                type="button"
+                                onClick={() =>
+                                  setDraft((prev) => ({ ...prev, konumRafNo: rNo }))
+                                }
+                                className={`w-8 h-8 rounded-lg text-xs font-bold border cursor-pointer ${
+                                  draft.konumRafNo === rNo
+                                    ? "bg-[#1e4b75] border-[#1e4b75] text-white"
+                                    : "bg-white border-slate-300 text-slate-700"
+                                }`}
+                              >
+                                {rNo}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="block text-[11px] font-semibold text-slate-600 mb-1.5">
+                          Bölme / Göz (1–{selectedZoneObj.bolmeSayisi})
+                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          {Array.from({ length: selectedZoneObj.bolmeSayisi }, (_, i) => i + 1).map(
+                            (bNo) => (
+                              <button
+                                key={bNo}
+                                type="button"
+                                onClick={() =>
+                                  setDraft((prev) => ({ ...prev, konumBolmeNo: bNo }))
+                                }
+                                className={`w-8 h-8 rounded-lg text-xs font-bold border cursor-pointer ${
+                                  draft.konumBolmeNo === bNo
+                                    ? "bg-emerald-600 border-emerald-600 text-white"
+                                    : "bg-white border-slate-300 text-slate-700"
+                                }`}
+                              >
+                                {bNo}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -2213,6 +2540,18 @@ export default function StokNetApp() {
                       targetStep: 4 as WizardStep,
                     },
                     {
+                      label: "Konum",
+                      value: draftLocation ? formatLocationLabel(draftLocation) : t("empty"),
+                      isEmpty: !draftLocation,
+                      targetStep: 4 as WizardStep,
+                    },
+                    {
+                      label: "Kritik Stok",
+                      value: draft.minStok.trim() ? `${draft.minStok} adet` : t("empty"),
+                      isEmpty: !draft.minStok.trim(),
+                      targetStep: 3 as WizardStep,
+                    },
+                    {
                       label: t("buyPrice"),
                       value:
                         parsePrice(draft.alisFiyati) !== null
@@ -2262,7 +2601,41 @@ export default function StokNetApp() {
           </div>
         )}
 
-        {/* TAB 2: KAYITLAR */}
+        {/* TAB 2: 2D / 3D DEPO & REYON HARİTASI + STOK KONTROL */}
+        {activeTab === "harita" && (
+          activeTenant.limitler.depoHaritasi === false ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center flex flex-col items-center gap-3 my-4">
+              <div className="w-12 h-12 rounded-2xl bg-[#eef5fc] text-[#1e4b75] flex items-center justify-center">
+                <MapPin className="w-6 h-6" />
+              </div>
+              <h2 className="font-bold text-base text-slate-900">
+                2D / 3D Depo & Reyon Haritası
+              </h2>
+              <p className="text-xs text-slate-600 max-w-xs leading-relaxed">
+                Görsel reyon/raf haritası, nokta atışı ürün bulucu ve stok hareket geçmişi
+                Profesyonel ve Kurumsal paketlerde aktiftir.
+              </p>
+            </div>
+          ) : (
+            <WarehouseMapTab
+              zones={storageZones}
+              records={records}
+              movements={movements}
+              isAdmin={activeUser.rol === "Yönetici"}
+              isDemoMode={isDemoMode}
+              highlightProductId={highlightProductId}
+              onClearHighlight={() => setHighlightProductId(null)}
+              onDemoBlocked={(reason) => setDemoPromptReason(reason)}
+              onAddZone={handleAddZone}
+              onDeleteZone={handleDeleteZone}
+              onApplyPreset={handleApplyZonePreset}
+              onQuickAdjustStock={handleQuickAdjustStock}
+              onEditRecord={handleEditRecord}
+            />
+          )
+        )}
+
+        {/* TAB 3: KAYITLAR */}
         {activeTab === "kayitlar" && (
           <RecordsTab
             records={records}
@@ -2273,6 +2646,8 @@ export default function StokNetApp() {
             onPrintLabels={handlePrintLabels}
             onEditRecord={handleEditRecord}
             onDeleteRecord={handleDeleteRecord}
+            onLocateProduct={handleLocateProduct}
+            onQuickAdjustStock={handleQuickAdjustStock}
           />
         )}
 
@@ -2366,9 +2741,9 @@ export default function StokNetApp() {
         </div>
       )}
 
-      {/* BOTTOM FIXED 3-TAB NAVIGATION BAR */}
+      {/* BOTTOM FIXED 4-TAB NAVIGATION BAR */}
       <footer className="fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 safe-bottom no-print">
-        <div className="max-w-xl mx-auto grid grid-cols-3 h-[62px]">
+        <div className="max-w-xl mx-auto grid grid-cols-4 h-[62px]">
           <button
             type="button"
             onClick={() => setActiveTab("giris")}
@@ -2380,6 +2755,19 @@ export default function StokNetApp() {
           >
             <Camera className="w-5 h-5" />
             <span>{t("tabEntry")}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("harita")}
+            className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === "harita"
+                ? "bg-[#e8f0f8] text-[#1e4b75]"
+                : "text-slate-500 hover:bg-slate-50"
+            }`}
+          >
+            <MapPin className="w-5 h-5" />
+            <span>Harita</span>
           </button>
 
           <button

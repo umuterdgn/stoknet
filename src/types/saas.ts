@@ -2,6 +2,8 @@ import type {
   AuditLogItem,
   CategoryItem,
   ProductRecord,
+  StockMovement,
+  StorageZone,
   SystemSettings,
   UserItem,
 } from "@/types/inventory";
@@ -16,6 +18,7 @@ export interface TenantLimits {
   sheetsSenkron: boolean;
   excelDisaAktar: boolean;
   etiketPdf: boolean;
+  depoHaritasi: boolean;
 }
 
 export interface Tenant {
@@ -34,6 +37,8 @@ export interface Tenant {
   aylikOcrKullanim: number;
   records: ProductRecord[];
   categories: CategoryItem[];
+  storageZones: StorageZone[];
+  movements: StockMovement[];
   users: UserItem[];
   settings: SystemSettings;
   auditLogs: AuditLogItem[];
@@ -67,6 +72,7 @@ export const PLAN_PRESETS: Record<PlanTier, TenantLimits> = {
     sheetsSenkron: false,
     excelDisaAktar: true,
     etiketPdf: true,
+    depoHaritasi: false,
   },
   Profesyonel: {
     maksUrun: 5000,
@@ -75,6 +81,7 @@ export const PLAN_PRESETS: Record<PlanTier, TenantLimits> = {
     sheetsSenkron: true,
     excelDisaAktar: true,
     etiketPdf: true,
+    depoHaritasi: true,
   },
   Kurumsal: {
     maksUrun: 999999,
@@ -83,6 +90,7 @@ export const PLAN_PRESETS: Record<PlanTier, TenantLimits> = {
     sheetsSenkron: true,
     excelDisaAktar: true,
     etiketPdf: true,
+    depoHaritasi: true,
   },
 };
 

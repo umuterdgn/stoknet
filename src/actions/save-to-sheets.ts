@@ -2,7 +2,7 @@
 
 import { GoogleSpreadsheet } from "google-spreadsheet";
 import { JWT } from "google-auth-library";
-import type { ProductRecord } from "@/types/inventory";
+import { formatLocationLabel, type ProductRecord } from "@/types/inventory";
 
 export interface SaveToSheetsResponse {
   success: boolean;
@@ -26,6 +26,7 @@ const SHEET_HEADERS = [
   "Ürün Adı",
   "Ölçü",
   "Stok",
+  "Konum",
   "Kategori",
   "Ürün Grubu",
   "Alış Fiyatı",
@@ -118,6 +119,7 @@ function recordToRow(record: ProductRecord) {
     record.urunAdi,
     record.olcu || "",
     record.stok,
+    formatLocationLabel(record.konum),
     record.kategori || "",
     record.urunGrubu || "",
     record.alisFiyati !== null && record.alisFiyati !== undefined ? record.alisFiyati : "",

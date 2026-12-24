@@ -1169,6 +1169,7 @@ export default function SuperAdminPage() {
                         { key: "sheetsSenkron" as const, label: "Google E-Tablo Senkron" },
                         { key: "excelDisaAktar" as const, label: "Excel Dışa Aktar" },
                         { key: "etiketPdf" as const, label: "Etiket PDF" },
+                        { key: "depoHaritasi" as const, label: "2D/3D Depo Haritası" },
                       ].map((flag) => (
                         <label
                           key={flag.key}

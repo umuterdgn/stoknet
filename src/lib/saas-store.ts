@@ -1,10 +1,13 @@
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_SETTINGS,
+  DEFAULT_STORAGE_ZONES,
   DEFAULT_USERS,
   type AuditLogItem,
   type CategoryItem,
   type ProductRecord,
+  type StockMovement,
+  type StorageZone,
   type SystemSettings,
   type UserItem,
 } from "@/types/inventory";
@@ -75,12 +78,21 @@ export function createDemoTenant(): Tenant {
         urunAdi: "GSB 13 RE Darbeli Matkap",
         olcu: "600 W",
         stok: 14,
+        minStok: 5,
         kategori: "Hırdavat & El Aletleri",
         urunGrubu: "Matkap & Vidalama",
+        konum: {
+          zoneId: "zone-b1",
+          zoneKod: "B-01",
+          zoneAd: "Hırdavat & El Aletleri Rafı",
+          rafNo: 2,
+          bolmeNo: 1,
+        },
         alisFiyati: 2150,
         satisFiyati: 2890,
         kullanici: "demo",
         olusturmaTarihi: nowStr,
+        sonStokGirisTarihi: nowStr,
       },
       {
         id: 2,
@@ -90,12 +102,21 @@ export function createDemoTenant(): Tenant {
         urunAdi: "164 BNE Bilyalı Silindir",
         olcu: "68 mm",
         stok: 42,
+        minStok: 10,
         kategori: "Bağlantı & Kilit",
         urunGrubu: "Silindir & Kapı Kilidi",
+        konum: {
+          zoneId: "zone-c1",
+          zoneKod: "C-01",
+          zoneAd: "Bağlantı & Kilit Çekmeceleri",
+          rafNo: 1,
+          bolmeNo: 3,
+        },
         alisFiyati: 320,
         satisFiyati: 460,
         kullanici: "demo",
         olusturmaTarihi: nowStr,
+        sonStokGirisTarihi: nowStr,
       },
       {
         id: 3,
@@ -104,13 +125,22 @@ export function createDemoTenant(): Tenant {
         marka: "Cata",
         urunAdi: "CT-4658 Slim LED Projektör",
         olcu: "50 W · Beyaz",
-        stok: 28,
+        stok: 4,
+        minStok: 8,
         kategori: "Elektrik & Aydınlatma",
         urunGrubu: "LED Ampul & Projektör",
+        konum: {
+          zoneId: "zone-a1",
+          zoneKod: "A-01",
+          zoneAd: "Elektrik & Aydınlatma Reyonu",
+          rafNo: 3,
+          bolmeNo: 2,
+        },
         alisFiyati: 185,
         satisFiyati: 275,
         kullanici: "demo",
         olusturmaTarihi: nowStr,
+        sonStokGirisTarihi: nowStr,
       },
       {
         id: 4,
@@ -120,15 +150,55 @@ export function createDemoTenant(): Tenant {
         urunAdi: "Genel Amaçlı Şeffaf Silikon",
         olcu: "280 ml",
         stok: 60,
+        minStok: 15,
         kategori: "Boya & Yapıştırıcı",
         urunGrubu: "Silikon & Mastik",
+        konum: {
+          zoneId: "zone-p1",
+          zoneKod: "P-01",
+          zoneAd: "Boya & Kimyasal Palet Alanı",
+          rafNo: 1,
+          bolmeNo: 2,
+        },
         alisFiyati: 72,
         satisFiyati: 115,
         kullanici: "demo",
         olusturmaTarihi: nowStr,
+        sonStokGirisTarihi: nowStr,
       },
     ],
     categories: DEMO_CATEGORIES.map((c) => ({ ...c, gruplar: [...c.gruplar] })),
+    storageZones: DEFAULT_STORAGE_ZONES.map((z) => ({ ...z })),
+    movements: [
+      {
+        id: "mov_demo_1",
+        productId: 1,
+        barkod: "2900000000301",
+        urunBaslik: "Bosch GSB 13 RE Darbeli Matkap",
+        tip: "giris",
+        miktar: 14,
+        oncekiStok: 0,
+        yeniStok: 14,
+        konumMetni: "B-01 · Raf 2 · Göz 1",
+        aciklama: "İlk depo girişi",
+        kullanici: "demo",
+        tarih: nowStr,
+      },
+      {
+        id: "mov_demo_2",
+        productId: 3,
+        barkod: "8697412300891",
+        urunBaslik: "Cata CT-4658 Slim LED Projektör",
+        tip: "cikis",
+        miktar: -6,
+        oncekiStok: 10,
+        yeniStok: 4,
+        konumMetni: "A-01 · Raf 3 · Göz 2",
+        aciklama: "Perakende satış çıkışı (kritik stok altı)",
+        kullanici: "demo",
+        tarih: nowStr,
+      },
+    ],
     users: [
       { id: "u-demo-admin", ad: "demo", pin: "1234", rol: "Yönetici", aktif: true },
     ],
@@ -144,6 +214,8 @@ export function getTenantDbKey(tenantId: string): string {
 export interface TenantIsolatedDb {
   records: ProductRecord[];
   categories: CategoryItem[];
+  storageZones?: StorageZone[];
+  movements?: StockMovement[];
   users: UserItem[];
   settings: SystemSettings;
   auditLogs: AuditLogItem[];
@@ -156,7 +228,12 @@ export interface CustomerSession {
 }
 
 interface SaasRegistryStored {
-  tenants: Array<Omit<Tenant, "records" | "categories" | "users" | "settings" | "auditLogs">>;
+  tenants: Array<
+    Omit<
+      Tenant,
+      "records" | "categories" | "storageZones" | "movements" | "users" | "settings" | "auditLogs"
+    >
+  >;
   superAdminPin: string;
   globalAnnouncement: string;
   maintenanceMode: boolean;
@@ -235,6 +312,8 @@ export function createInitialSaasDb(): SaasDatabase {
     aylikOcrKullanim: legacyRecords.length,
     records: legacyRecords,
     categories: legacyCategories,
+    storageZones: DEFAULT_STORAGE_ZONES.map((z) => ({ ...z })),
+    movements: [],
     users: legacyUsers,
     settings: legacySettings,
     auditLogs: legacyLogs,
@@ -287,6 +366,8 @@ export function createInitialSaasDb(): SaasDatabase {
       },
     ],
     categories: DEFAULT_CATEGORIES,
+    storageZones: DEFAULT_STORAGE_ZONES.map((z) => ({ ...z })),
+    movements: [],
     users: [
       { id: "u-y-admin", ad: "admin", pin: "2222", rol: "Yönetici", aktif: true },
       { id: "u-y-pers", ad: "depo1", pin: "1111", rol: "Personel", aktif: true },
@@ -325,13 +406,23 @@ export function saveTenantIsolatedDb(tenantId: string, data: TenantIsolatedDb): 
 }
 
 export function loadTenantIsolatedDb(tenantId: string): TenantIsolatedDb {
-  return readJson<TenantIsolatedDb>(getTenantDbKey(tenantId), {
+  const loaded = readJson<TenantIsolatedDb>(getTenantDbKey(tenantId), {
     records: [],
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c, gruplar: [...c.gruplar] })),
+    storageZones: DEFAULT_STORAGE_ZONES.map((z) => ({ ...z })),
+    movements: [],
     users: DEFAULT_USERS.map((u) => ({ ...u })),
     settings: { ...DEFAULT_SETTINGS },
     auditLogs: [],
   });
+  return {
+    ...loaded,
+    storageZones:
+      Array.isArray(loaded.storageZones) && loaded.storageZones.length > 0
+        ? loaded.storageZones
+        : DEFAULT_STORAGE_ZONES.map((z) => ({ ...z })),
+    movements: Array.isArray(loaded.movements) ? loaded.movements : [],
+  };
 }
 
 export function deleteTenantIsolatedDb(tenantId: string): void {
@@ -353,6 +444,8 @@ export function saveSaasDb(db: SaasDatabase): void {
         saveTenantIsolatedDb(t.id, {
           records: t.records,
           categories: t.categories,
+          storageZones: t.storageZones,
+          movements: t.movements,
           users: t.users,
           settings: t.settings,
           auditLogs: t.auditLogs,
@@ -402,8 +495,14 @@ export function loadSaasDb(): SaasDatabase {
           const isolated = loadTenantIsolatedDb(meta.id);
           return {
             ...meta,
+            limitler: {
+              ...PLAN_PRESETS[meta.plan || "Başlangıç"],
+              ...meta.limitler,
+            },
             records: isolated.records,
             categories: isolated.categories,
+            storageZones: isolated.storageZones || DEFAULT_STORAGE_ZONES.map((z) => ({ ...z })),
+            movements: isolated.movements || [],
             users: isolated.users,
             settings: isolated.settings,
             auditLogs: isolated.auditLogs,
@@ -468,6 +567,8 @@ export function createNewTenant(input: {
     aylikOcrKullanim: 0,
     records: [],
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c, gruplar: [...c.gruplar] })),
+    storageZones: DEFAULT_STORAGE_ZONES.map((z) => ({ ...z })),
+    movements: [],
     users: [
       {
         id: `u_${Date.now()}_admin`,

@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import type { ProductRecord } from "@/types/inventory";
+import { formatLocationLabel, type ProductRecord } from "@/types/inventory";
 
 /**
  * Generates a valid 13-digit GS1 store-internal EAN-13 barcode (prefix 200-299).
@@ -177,6 +177,8 @@ export function exportToExcel(records: ProductRecord[], fileName = "urunler.xlsx
     "Ürün Adı": r.urunAdi,
     "Ölçü / Ebat": r.olcu || "",
     Stok: r.stok,
+    "Kritik Stok": r.minStok ?? "",
+    "Konum (Reyon/Raf)": formatLocationLabel(r.konum),
     Kategori: r.kategori || "",
     "Ürün Grubu": r.urunGrubu || "",
     "Alış Fiyatı (₺)": r.alisFiyati ?? "",
@@ -194,6 +196,8 @@ export function exportToExcel(records: ProductRecord[], fileName = "urunler.xlsx
     { wch: 32 },
     { wch: 16 },
     { wch: 8 },
+    { wch: 12 },
+    { wch: 22 },
     { wch: 22 },
     { wch: 20 },
     { wch: 14 },
