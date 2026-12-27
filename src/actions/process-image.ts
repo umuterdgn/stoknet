@@ -8,6 +8,14 @@ export interface OcrResult {
   urunAdi: string;
   olcu: string;
   barkod: string;
+  koliAdedi?: number | null;
+  error?: string;
+}
+
+export interface VisualCountResult {
+  success: boolean;
+  adet: number;
+  aciklama: string;
   error?: string;
 }
 
@@ -90,12 +98,12 @@ export async function processImage(
   const { mimeType, data: base64Data } = extractMimeAndBase64(base64Image);
 
   const prompt = [
-    "Sen uzman bir depo ve ürün etiket okuma asistanısın.",
+    "Sen uzman bir depo, hırdavat, elektrik ve perakende ürün etiket okuma asistanısın.",
     "Fotoğraftaki ARKA PLANI, insanları, yüzleri, kıyafetleri veya elleri TAMAMEN YOKSAY.",
-    "SADECE elde tutulan veya kadrajdaki ÜRÜNÜN kutusuna, ambalajına, etiketine ve üzerindeki yazılara odaklan.",
-    "Ürünün markasını, ürün adını/modelini, varsa ölçü/ebat/miktar/ağırlık/watt bilgisini ve varsa barkod numarasını oku.",
-    "Eğer bir alan fotoğrafta net okunamıyorsa BOŞ STRING (\"\") bırak; ASLA rastgele harf veya anlamsız metin uydurma.",
-    'SADECE şu geçerli JSON formatını döndür: {"marka": "", "urunAdi": "", "olcu": "", "barkod": ""}',
+    "Ürün uzakta, açılı veya küçük görünse bile kadrajdaki ana ÜRÜNÜN kutusuna, ambalajına, logosuna, etiketine ve üzerindeki tüm yazılara dikkatlice odaklan.",
+    "Ürünün markasını (logo veya yazıdan), ürün adını/modelini, varsa ölçü/ebat/miktar/ağırlık/watt/volt bilgisini, varsa barkod numarasını ve kutu/paket üzerinde '12 Adet', '24 PCS', '10 lu' gibi koli/paket içi adet yazıyorsa sadece sayısını (koliAdedi) oku.",
+    "Eğer bir alan fotoğrafta hiç görünmüyorsa boş bırak (string için \"\", koliAdedi için null); ASLA anlamsız harf uydurma.",
+    'SADECE şu geçerli JSON formatını döndür: {"marka": "", "urunAdi": "", "olcu": "", "barkod": "", "koliAdedi": null}',
   ].join(" ");
 
   let lastError = "Görüntü analiz edilemedi.";
@@ -126,6 +134,13 @@ export async function processImage(
 
       console.log(`[RequestID: ${reqId}] Vision OCR başarılı (${model})`);
 
+      const parsedKoli =
+        typeof parsed.koliAdedi === "number" && parsed.koliAdedi > 1
+          ? Math.round(parsed.koliAdedi)
+          : typeof parsed.koliAdedi === "string" && parseInt(parsed.koliAdedi, 10) > 1
+            ? parseInt(parsed.koliAdedi, 10)
+            : null;
+
       return {
         success: true,
         source: "ai",
@@ -136,6 +151,7 @@ export async function processImage(
           typeof parsed.barkod === "string"
             ? parsed.barkod.replace(/\s+/g, "").trim()
             : "",
+        koliAdedi: parsedKoli,
       };
     } catch (err: unknown) {
       lastError = err instanceof Error ? err.message : String(err);
@@ -211,6 +227,13 @@ export async function parseLabelTextWithAi(
 
       console.log(`[RequestID: ${reqId}] Tesseract+AI metin ayrıştırma başarılı (${model})`);
 
+      const parsedKoli =
+        typeof parsed.koliAdedi === "number" && parsed.koliAdedi > 1
+          ? Math.round(parsed.koliAdedi)
+          : typeof parsed.koliAdedi === "string" && parseInt(parsed.koliAdedi, 10) > 1
+            ? parseInt(parsed.koliAdedi, 10)
+            : null;
+
       return {
         success: true,
         source: "ai",
@@ -221,6 +244,7 @@ export async function parseLabelTextWithAi(
           typeof parsed.barkod === "string"
             ? parsed.barkod.replace(/\s+/g, "").trim()
             : "",
+        koliAdedi: parsedKoli,
       };
     } catch (err: unknown) {
       lastError = err instanceof Error ? err.message : String(err);
@@ -283,4 +307,81 @@ export async function readBarcodeFromImage(
   }
 
   return { success: false, barkod: "", error: "Barkod okunamadı." };
+}
+
+/**
+ * Counts visible product units / boxes / items in a shelf or stack photo using Gemini Vision.
+ */
+export async function countItemsInImage(
+  base64Image: string,
+  productHint?: string,
+  requestId?: string
+): Promise<VisualCountResult> {
+  const reqId = requestId || `cnt_${Date.now()}`;
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return {
+      success: false,
+      adet: 0,
+      aciklama: "",
+      error: "GEMINI_API_KEY tanımlı değil.",
+    };
+  }
+
+  const client = createGenAiClient(apiKey);
+  const { mimeType, data: base64Data } = extractMimeAndBase64(base64Image);
+  const hintText = productHint?.trim()
+    ? `Aranan/sayılacak ürün ipucu: "${productHint.trim()}". `
+    : "";
+
+  const prompt = [
+    "Sen uzman bir depo stok sayım asistanısın.",
+    hintText,
+    "Fotoğrafta görünen aynı türden ürün, kutu, şişe, paket veya parçaları tek tek dikkatlice say.",
+    "Arka plandaki alakasız eşyaları, insanları veya rafların kendisini sayma; sadece sayılmak üzere kadraja alınan ürünleri say.",
+    "Kısa Türkçe bir açıklama yaz (ör. 'Ön sırada 6, üst sırada 4 olmak üzere toplam 10 kutu tespit edildi').",
+    'SADECE şu geçerli JSON formatını döndür: {"adet": 0, "aciklama": ""}',
+  ].join(" ");
+
+  let lastError = "Ürünler sayılamadı.";
+
+  for (const model of VISION_MODELS) {
+    try {
+      const response = await client.models.generateContent({
+        model,
+        config: {
+          responseMimeType: "application/json",
+          temperature: 0.1,
+        },
+        contents: buildImageContents(prompt, base64Data, mimeType),
+      });
+
+      const resAny = response as { text?: string | (() => string) };
+      const responseText = typeof resAny?.text === "function" ? resAny.text() : resAny?.text;
+      if (!responseText) continue;
+
+      const parsed = extractJsonObject(responseText);
+      if (!parsed) continue;
+
+      const rawAdet =
+        typeof parsed.adet === "number"
+          ? parsed.adet
+          : typeof parsed.adet === "string"
+            ? parseInt(parsed.adet, 10)
+            : 0;
+      const adet = isNaN(rawAdet) ? 0 : Math.max(0, Math.round(rawAdet));
+      const aciklama = typeof parsed.aciklama === "string" ? parsed.aciklama.trim() : "";
+
+      console.log(`[RequestID: ${reqId}] Görsel Sayım (${model}): ${adet} adet`);
+      return { success: true, adet, aciklama };
+    } catch (err: unknown) {
+      lastError = err instanceof Error ? err.message : String(err);
+      console.warn(`[RequestID: ${reqId}] Görsel Sayım (${model}) başarısız: ${lastError}`);
+      if (/PERMISSION_DENIED|API_KEY_INVALID|SERVICE_DISABLED|403|401/i.test(lastError)) {
+        break;
+      }
+    }
+  }
+
+  return { success: false, adet: 0, aciklama: "", error: lastError };
 }

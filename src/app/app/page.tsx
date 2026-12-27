@@ -32,6 +32,8 @@ import {
   Sparkles,
   UserPlus,
   MapPin,
+  Mic,
+  ScanBarcode,
 } from "lucide-react";
 
 import {
@@ -89,6 +91,7 @@ import { SystemTab } from "@/components/SystemTab";
 import { WarehouseMapTab } from "@/components/WarehouseMapTab";
 import { QrCodeModal } from "@/components/QrCodeModal";
 import { LabelPrintModal } from "@/components/LabelPrintModal";
+import { StockAutoCountModal } from "@/components/StockAutoCountModal";
 import { CustomerLoginScreen } from "@/components/CustomerLoginScreen";
 
 type ActiveTab = "giris" | "harita" | "kayitlar" | "sistem";
@@ -206,6 +209,12 @@ export default function StokNetApp() {
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [printRecords, setPrintRecords] = useState<ProductRecord[]>([]);
   const [highlightProductId, setHighlightProductId] = useState<number | null>(null);
+  const [autoCountModal, setAutoCountModal] = useState<{ open: boolean; tab: "visual" | "rapid" }>({
+    open: false,
+    tab: "visual",
+  });
+  const [detectedPackSize, setDetectedPackSize] = useState<number | null>(null);
+  const [isVoiceListening, setIsVoiceListening] = useState(false);
   const appOrigin = initialClient.appOrigin;
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -376,13 +385,16 @@ export default function StokNetApp() {
     [activeUser.ad]
   );
 
-  const readAndCompressFile = async (file: File): Promise<string> => {
-    const raw = await new Promise<string>((resolve, reject) => {
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
       reader.onerror = () => reject(new Error("Dosya okunamadı"));
       reader.readAsDataURL(file);
     });
+
+  const readAndCompressFile = async (file: File): Promise<string> => {
+    const raw = await readFileAsDataUrl(file);
     return compressImage(raw, 640, 480, 0.55);
   };
 
@@ -551,19 +563,18 @@ export default function StokNetApp() {
     }
   };
 
-  // STEP 2: Blended Tesseract + AI Hybrid OCR
-  // 1) Free local Tesseract OCR runs first (zero API cost if brand & product are cleanly read)
-  // 2) If Tesseract got raw text but fields are incomplete, cheap text-only AI cleans it (~10x cheaper)
-  // 3) If still missing (curved/shiny 3D box), Vision AI reads the image directly
+  // STEP 2: High-Resolution Vision AI First (reads both close-up & distant small labels in ~1s)
+  // -> Safe isolated local Tesseract OCR fallback if AI is offline / quota reached
   const runProductLabelOcr = async (imageDataUrl: string) => {
     setIsOcrLoading(true);
     setOcrPreviewImage(imageDataUrl);
-    setOcrProgress(12);
+    setOcrProgress(15);
     setOcrMessage(t("ocrPreparing"));
 
     try {
+      // High-res 1440x1080 @ 0.85 preserves distant & small label text crisply (single compression!)
       const [ocrImg, thumb] = await Promise.all([
-        compressImage(imageDataUrl, 900, 675, 0.78),
+        compressImage(imageDataUrl, 1440, 1080, 0.85),
         compressImage(imageDataUrl, 480, 360, 0.5),
       ]);
 
@@ -571,95 +582,92 @@ export default function StokNetApp() {
       let urunAdi = "";
       let olcu = "";
       let barkod = "";
+      let koliAdedi: number | null = null;
       let usedSource: "ai" | "local" | "none" = "none";
 
-      // Stage 1: Free local Tesseract OCR first
-      setOcrProgress(28);
-      setOcrMessage(t("ocrFallback"));
-      const localRes = await scanLabelLocally(ocrImg, records, (pct) => {
-        setOcrProgress(Math.max(28, Math.min(62, Math.round(28 + pct * 0.34))));
-      });
+      // Stage 1: Fast Vision AI (reads distant, angled, glossy 3D boxes accurately in ~1s)
+      if (hasAiOcrQuota) {
+        try {
+          setOcrProgress(45);
+          setOcrMessage(t("ocrAnalyzing"));
+          const aiRes = await Promise.race([
+            processImage(ocrImg),
+            new Promise<{
+              success: false;
+              marka: string;
+              urunAdi: string;
+              olcu: string;
+              barkod: string;
+              koliAdedi?: number | null;
+              error?: string;
+            }>((resolve) =>
+              setTimeout(
+                () =>
+                  resolve({
+                    success: false,
+                    marka: "",
+                    urunAdi: "",
+                    olcu: "",
+                    barkod: "",
+                    error: "timeout",
+                  }),
+                16000
+              )
+            ),
+          ]);
 
-      marka = localRes.marka;
-      urunAdi = localRes.urunAdi;
-      olcu = localRes.olcu;
-      barkod = localRes.barkod;
-      if (marka || urunAdi || olcu || barkod) {
-        usedSource = "local";
+          if (aiRes.success && (aiRes.marka || aiRes.urunAdi || aiRes.olcu || aiRes.barkod)) {
+            marka = aiRes.marka;
+            urunAdi = aiRes.urunAdi;
+            olcu = aiRes.olcu;
+            barkod = aiRes.barkod;
+            koliAdedi = aiRes.koliAdedi ?? null;
+            usedSource = "ai";
+          } else if (aiRes.error) {
+            console.warn("[StokNet Vision OCR fallback]:", aiRes.error);
+          }
+        } catch (aiErr) {
+          console.warn("[StokNet Vision OCR exception]:", aiErr);
+        }
       }
 
-      const localLooksComplete = Boolean(marka && urunAdi && urunAdi.length >= 4);
+      // Stage 2: Safe isolated Local Tesseract OCR fallback (only if Vision AI returned nothing)
+      if (usedSource === "none") {
+        try {
+          setOcrProgress(72);
+          setOcrMessage(t("ocrFallback"));
+          const localRes = await scanLabelLocally(ocrImg, records, (pct) => {
+            setOcrProgress(Math.max(72, Math.min(96, Math.round(72 + pct * 0.24))));
+          });
 
-      // Stage 2: Blended AI refinement (only if local OCR was incomplete & monthly AI quota allows)
-      if (!localLooksComplete && hasAiOcrQuota) {
-        let aiFilled = false;
-
-        // 2a) Ultra-cheap text-only AI refinement on Tesseract's raw text
-        let aiBlocked = false;
-        if (localRes.rawText && localRes.rawText.length >= 6) {
-          try {
-            setOcrProgress(72);
-            setOcrMessage(t("ocrAnalyzing"));
-            const txtRes = await Promise.race([
-              parseLabelTextWithAi(localRes.rawText),
-              new Promise<{ success: false; marka: string; urunAdi: string; olcu: string; barkod: string; error?: string }>(
-                (resolve) =>
-                  setTimeout(
-                    () => resolve({ success: false, marka: "", urunAdi: "", olcu: "", barkod: "" }),
-                    10000
-                  )
-              ),
-            ]);
-            if (txtRes.success && (txtRes.marka || txtRes.urunAdi || txtRes.olcu || txtRes.barkod)) {
-              marka = txtRes.marka || marka;
-              urunAdi = txtRes.urunAdi || urunAdi;
-              olcu = txtRes.olcu || olcu;
-              barkod = txtRes.barkod || barkod;
-              usedSource = "ai";
-              aiFilled = Boolean(marka && urunAdi);
-            } else if (
-              txtRes.error &&
-              /PERMISSION_DENIED|API_KEY_INVALID|SERVICE_DISABLED|403|401/i.test(txtRes.error)
-            ) {
-              aiBlocked = true;
-            }
-          } catch {
-            // Continue to Vision AI fallback
-          }
-        }
-
-        // 2b) Vision AI direct image read if text-only AI didn't fully resolve brand + product
-        if (!aiFilled && !aiBlocked) {
-          try {
-            setOcrProgress(84);
-            setOcrMessage(t("ocrAnalyzing"));
-            const aiRes = await Promise.race([
-              processImage(ocrImg),
-              new Promise<{ success: false; marka: string; urunAdi: string; olcu: string; barkod: string }>(
-                (resolve) =>
-                  setTimeout(
-                    () => resolve({ success: false, marka: "", urunAdi: "", olcu: "", barkod: "" }),
-                    16000
-                  )
-              ),
-            ]);
-
-            if (aiRes.success && (aiRes.marka || aiRes.urunAdi || aiRes.olcu || aiRes.barkod)) {
-              marka = aiRes.marka || marka;
-              urunAdi = aiRes.urunAdi || urunAdi;
-              olcu = aiRes.olcu || olcu;
-              barkod = aiRes.barkod || barkod;
+          if (localRes.marka || localRes.urunAdi || localRes.olcu || localRes.barkod) {
+            marka = localRes.marka;
+            urunAdi = localRes.urunAdi;
+            olcu = localRes.olcu;
+            barkod = localRes.barkod;
+            usedSource = "local";
+          } else if (localRes.rawText && localRes.rawText.length >= 6 && hasAiOcrQuota) {
+            const txtRes = await parseLabelTextWithAi(localRes.rawText).catch(() => null);
+            if (txtRes?.success && (txtRes.marka || txtRes.urunAdi || txtRes.olcu || txtRes.barkod)) {
+              marka = txtRes.marka;
+              urunAdi = txtRes.urunAdi;
+              olcu = txtRes.olcu;
+              barkod = txtRes.barkod;
               usedSource = "ai";
             }
-          } catch {
-            // Keep local Tesseract result if available
           }
+        } catch (localErr) {
+          console.warn("[StokNet Local OCR exception]:", localErr);
         }
+      }
+
+      if (koliAdedi && koliAdedi > 1) {
+        setDetectedPackSize(koliAdedi);
       }
 
       setOcrProgress(100);
       logOcrUsage(
-        `${usedSource === "ai" ? "Tesseract+AI" : "Tesseract OCR"}: ${marka} ${urunAdi}`.trim() || "Tarama",
+        `${usedSource === "ai" ? "Vision AI" : "Tesseract OCR"}: ${marka} ${urunAdi}`.trim() || "Tarama",
         usedSource === "ai"
       );
 
@@ -717,8 +725,9 @@ export default function StokNetApp() {
     e.target.value = "";
     if (!file) return;
     try {
-      const compressed = await readAndCompressFile(file);
-      await runProductLabelOcr(compressed);
+      // Pass raw full-resolution data URL directly so runProductLabelOcr compresses once at 1440x1080
+      const raw = await readFileAsDataUrl(file);
+      await runProductLabelOcr(raw);
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Dosya işlenemedi.", "error");
     }
@@ -1162,6 +1171,7 @@ export default function StokNetApp() {
     }
 
     setDraft(EMPTY_DRAFT);
+    setDetectedPackSize(null);
     setStep(1);
     setIsSavingRecord(false);
     showToast(
@@ -1236,8 +1246,86 @@ export default function StokNetApp() {
     showToast(`#${record.id} silindi.`, "info");
   };
 
+  // STEP 3: Free Browser Voice Stock Counter (Web Speech API - Turkish)
+  const parseTurkishSpokenNumber = (transcript: string): number | null => {
+    const digits = transcript.match(/\d+/);
+    if (digits) return parseInt(digits[0], 10);
+    const words: Record<string, number> = {
+      sıfır: 0, bir: 1, iki: 2, üç: 3, dört: 4, beş: 5, altı: 6, yedi: 7, sekiz: 8, dokuz: 9,
+      on: 10, yirmi: 20, otuz: 30, kırk: 40, elli: 50, altmış: 60, yetmiş: 70, seksen: 80, doksan: 90,
+      yüz: 100, bin: 1000,
+    };
+    const tokens = transcript.toLocaleLowerCase("tr-TR").split(/\s+/);
+    let total = 0;
+    let current = 0;
+    let matched = false;
+    for (const tok of tokens) {
+      if (tok in words) {
+        matched = true;
+        const val = words[tok];
+        if (val === 100) {
+          current = (current || 1) * 100;
+        } else if (val === 1000) {
+          total += (current || 1) * 1000;
+          current = 0;
+        } else {
+          current += val;
+        }
+      }
+    }
+    return matched ? total + current : null;
+  };
+
+  const handleVoiceStockInput = () => {
+    if (typeof window === "undefined") return;
+    type SpeechRecCtor = new () => {
+      lang: string;
+      interimResults: boolean;
+      maxAlternatives: number;
+      onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+      onerror: (() => void) | null;
+      onend: (() => void) | null;
+      start: () => void;
+    };
+    const w = window as unknown as {
+      SpeechRecognition?: SpeechRecCtor;
+      webkitSpeechRecognition?: SpeechRecCtor;
+    };
+    const Rec = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Rec) {
+      showToast("Bu tarayıcıda sesli giriş desteklenmiyor.", "info");
+      return;
+    }
+    try {
+      const rec = new Rec();
+      rec.lang = "tr-TR";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      setIsVoiceListening(true);
+      rec.onresult = (ev) => {
+        const spoken = ev.results?.[0]?.[0]?.transcript || "";
+        const num = parseTurkishSpokenNumber(spoken);
+        if (num !== null && num >= 0) {
+          setDraft((prev) => ({ ...prev, stok: num }));
+          showToast(`Sesle algılandı: ${num} adet ("${spoken}")`, "success");
+        } else {
+          showToast(`Sayı anlaşılamadı: "${spoken}"`, "error");
+        }
+      };
+      rec.onerror = () => {
+        setIsVoiceListening(false);
+        showToast("Ses algılanamadı, tekrar deneyin.", "error");
+      };
+      rec.onend = () => setIsVoiceListening(false);
+      rec.start();
+    } catch {
+      setIsVoiceListening(false);
+    }
+  };
+
   const handleCancelEdit = () => {
     setDraft(EMPTY_DRAFT);
+    setDetectedPackSize(null);
     setStep(1);
     showToast("Düzenleme iptal edildi.", "info");
   };
@@ -1722,6 +1810,23 @@ export default function StokNetApp() {
 
       {/* Label Print Modal */}
       <LabelPrintModal records={printRecords} onClose={() => setPrintRecords([])} />
+
+      {/* Step 3 Auto Stock Count Modal (Visual AI Count + Rapid Barcode +1) */}
+      <StockAutoCountModal
+        key={autoCountModal.open ? autoCountModal.tab : "closed"}
+        open={autoCountModal.open}
+        initialTab={autoCountModal.tab}
+        productHint={`${draft.marka} ${draft.urunAdi}`.trim()}
+        onApplyExact={(count) => {
+          setDraft((prev) => ({ ...prev, stok: count }));
+          showToast(`Stok adedi ${count} olarak ayarlandı!`, "success");
+        }}
+        onAddCount={(delta) => {
+          setDraft((prev) => ({ ...prev, stok: prev.stok + delta }));
+          showToast(`Stoğa +${delta} eklendi!`, "success");
+        }}
+        onClose={() => setAutoCountModal((prev) => ({ ...prev, open: false }))}
+      />
 
       {/* Demo Mode Upsell / Register Modal */}
       {demoPromptReason && (
@@ -2218,6 +2323,17 @@ export default function StokNetApp() {
                       +{inc}
                     </button>
                   ))}
+                  {detectedPackSize && detectedPackSize > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((prev) => ({ ...prev, stok: prev.stok + detectedPackSize }))
+                      }
+                      className="h-9 px-3.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold active:scale-95 transition-all cursor-pointer"
+                    >
+                      +{detectedPackSize} (1 Koli)
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setDraft((prev) => ({ ...prev, stok: 0 }))}
@@ -2225,6 +2341,48 @@ export default function StokNetApp() {
                   >
                     {t("reset")}
                   </button>
+                </div>
+
+                {/* Automatic Stock Counting Bar (Visual AI + Rapid Barcode +1 + Voice) */}
+                <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+                  <div className="text-[11px] font-bold text-[#1e4b75] flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                    Otomatik Stok Sayım Araçları (Ücretsiz)
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAutoCountModal({ open: true, tab: "visual" })}
+                      className="h-11 px-2 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-xs font-bold flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span className="text-[11px] leading-tight">Kamerayla Say</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAutoCountModal({ open: true, tab: "rapid" })}
+                      className="h-11 px-2 rounded-xl border border-[#1e4b75]/30 bg-[#eef5fc] hover:bg-[#e0eefb] text-[#1e4b75] text-xs font-bold flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <ScanBarcode className="w-4 h-4" />
+                      <span className="text-[11px] leading-tight">Seri Barkod +1</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleVoiceStockInput}
+                      className={`h-11 px-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all cursor-pointer ${
+                        isVoiceListening
+                          ? "bg-red-600 border-red-600 text-white animate-pulse"
+                          : "border-slate-300 bg-white hover:bg-slate-50 text-slate-800"
+                      }`}
+                    >
+                      <Mic className="w-4 h-4" />
+                      <span className="text-[11px] leading-tight">
+                        {isVoiceListening ? "Dinliyor..." : "Sesle Söyle"}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Optional Critical Stock Threshold */}
