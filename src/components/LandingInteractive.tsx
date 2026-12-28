@@ -1295,8 +1295,8 @@ export function LandingInteractive() {
             <Link href="/rehber" className="hover:text-[#1e4b75]">
               {isEn ? "Guides" : "Rehber"}
             </Link>
-            <Link href="/super-admin" className="hover:text-[#1e4b75]">
-              {isEn ? "Super Admin" : "Süper Admin"}
+            <Link href="/gizlilik" className="hover:text-[#1e4b75]">
+              {isEn ? "Privacy Policy" : "Gizlilik Politikası"}
             </Link>
           </div>
         </div>
