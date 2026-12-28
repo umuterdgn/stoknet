@@ -1,8 +1,7 @@
-import type { CapacitorConfig } from "@capacitor/cli";
-
 const LIVE_URL = process.env.STOKNET_APP_URL || "https://stoknet-beryl.vercel.app/app";
 
-const config: CapacitorConfig = {
+/** @type {import('@capacitor/cli').CapacitorConfig} */
+const config = {
   appId: "app.stoknet.mobile",
   appName: "StokNet",
   webDir: "www",
@@ -34,4 +33,4 @@ const config: CapacitorConfig = {
   },
 };
 
-export default config;
+module.exports = config;
