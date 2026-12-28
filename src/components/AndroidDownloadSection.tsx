@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Download, Smartphone, ShieldCheck, ExternalLink, Sparkles } from "lucide-react";
+import { Download, Smartphone, ShieldCheck, Sparkles } from "lucide-react";
 
 interface AndroidReleaseInfo {
   available: boolean;
@@ -115,39 +115,21 @@ export function AndroidDownloadSection({ isEn }: { isEn: boolean }) {
               </div>
             </div>
 
-            {/* Right Download Buttons */}
+            {/* Right Download Button (Direct APK via StokNet proxy — zero GitHub/source-code exposure) */}
             <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-stretch gap-3 w-full lg:w-auto shrink-0">
-              {info?.available ? (
-                <a
-                  href={info.downloadUrl}
-                  download={info.fileName}
-                  className="h-13 px-6 rounded-2xl bg-[#16a34a] hover:bg-[#15803d] text-white font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2.5 shadow-lg transition-all active:scale-[0.98]"
-                >
-                  <Download className="w-5 h-5" />
-                  {isEn
-                    ? `Download Android APK (${info.version})`
-                    : `Android APK İndir (${info.version})`}
-                </a>
-              ) : (
-                <a
-                  href={info?.releasesPageUrl || "https://github.com/umuterdgn/stoknet/releases"}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-13 px-6 rounded-2xl bg-[#16a34a] hover:bg-[#15803d] text-white font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2.5 shadow-lg transition-all active:scale-[0.98]"
-                >
-                  <Download className="w-5 h-5" />
-                  {isEn ? "Open Android Releases" : "Android Sürümlerini Aç"}
-                </a>
-              )}
-
               <a
-                href={info?.releasesPageUrl || "https://github.com/umuterdgn/stoknet/releases"}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="h-11 px-4 rounded-xl bg-white/10 hover:bg-white/18 border border-white/20 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all"
+                href={info?.downloadUrl || "/api/android-download"}
+                download="StokNet-Android.apk"
+                className="h-13 px-6 rounded-2xl bg-[#16a34a] hover:bg-[#15803d] text-white font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2.5 shadow-lg"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                {isEn ? "All Releases & Changelog" : "Tüm Sürümler & Değişiklikler"}
+                <Download className="w-5 h-5" />
+                {info?.available && info.version
+                  ? isEn
+                    ? `Download Android APK (${info.version})`
+                    : `Android APK İndir (${info.version})`
+                  : isEn
+                  ? "Download Android APK"
+                  : "Android APK İndir"}
               </a>
             </div>
           </div>

@@ -67,7 +67,7 @@ const SIZE_PRESETS = [
   { id: "xl", label: "Büyük", w: 6, h: 3 },
 ] as const;
 
-const GRID_COLS = 12;
+const BASE_GRID_COLS = 12;
 const BASE_GRID_ROWS = 8;
 
 const FLOOR_PRESETS: Record<string, { label: string; zones: StorageZone[] }> = {
@@ -109,13 +109,20 @@ function findFreeSpot(zones: StorageZone[], w: number, h: number): { x: number; 
       (z) => x < z.x + z.w && x + w > z.x && y < z.y + z.h && y + h > z.y
     );
 
-  const maxSearchY = Math.max(BASE_GRID_ROWS, ...zones.map((z) => z.y + z.h)) + 4;
-  for (let y = 0; y <= maxSearchY; y++) {
-    for (let x = 0; x <= GRID_COLS - w; x++) {
+  const curMaxX = Math.max(BASE_GRID_COLS, ...zones.map((z) => z.x + z.w));
+  const curMaxY = Math.max(BASE_GRID_ROWS, ...zones.map((z) => z.y + z.h));
+
+  // Once mevcut alan icinde bos yer ara
+  for (let y = 0; y <= curMaxY - h; y++) {
+    for (let x = 0; x <= curMaxX - w; x++) {
       if (!overlaps(x, y)) return { x, y };
     }
   }
-  return { x: 0, y: maxSearchY };
+  // Dengeli genisleme: yatay genislik dikeyden fazla buyumemisse saga genisle, yoksa asagi genisle
+  if (curMaxX <= Math.round(curMaxY * 1.6)) {
+    return { x: curMaxX, y: 0 };
+  }
+  return { x: 0, y: curMaxY };
 }
 
 function suggestNextCode(zones: StorageZone[], tip: StorageZoneType): string {
@@ -196,7 +203,12 @@ export function WarehouseMapTab({
   const gridRef = useRef<HTMLDivElement | null>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
 
-  // Dynamic expandable rows so large warehouses can add unlimited aisles/zones
+  // Dynamic expandable columns & rows so large warehouses expand proportionally horizontally & vertically
+  const gridCols = useMemo(() => {
+    const maxRight = zones.reduce((acc, z) => Math.max(acc, z.x + z.w), 0);
+    return Math.max(BASE_GRID_COLS, maxRight + (editMode ? 2 : 0));
+  }, [zones, editMode]);
+
   const gridRows = useMemo(() => {
     const maxBottom = zones.reduce((acc, z) => Math.max(acc, z.y + z.h), 0);
     return Math.max(BASE_GRID_ROWS, maxBottom + (editMode ? 2 : 1));
@@ -305,19 +317,19 @@ export function WarehouseMapTab({
   const handlePointerMove = (e: React.PointerEvent) => {
     if (!dragState || !gridRef.current) return;
     const rect = gridRef.current.getBoundingClientRect();
-    const cellW = rect.width / GRID_COLS;
+    const cellW = rect.width / gridCols;
     const cellH = rect.height / gridRows;
     const dx = Math.round((e.clientX - dragState.startClientX) / cellW);
     const dy = Math.round((e.clientY - dragState.startClientY) / cellH);
 
     if (dragState.mode === "move") {
-      const nextX = Math.max(0, Math.min(GRID_COLS - dragState.origW, dragState.origX + dx));
+      const nextX = Math.max(0, Math.min(gridCols - dragState.origW, dragState.origX + dx));
       const nextY = Math.max(0, Math.min(gridRows - dragState.origH, dragState.origY + dy));
       if (nextX !== dragState.curX || nextY !== dragState.curY) {
         setDragState((prev) => (prev ? { ...prev, curX: nextX, curY: nextY } : null));
       }
     } else {
-      const nextW = Math.max(1, Math.min(GRID_COLS - dragState.origX, dragState.origW + dx));
+      const nextW = Math.max(1, Math.min(8, Math.min(gridCols - dragState.origX, dragState.origW + dx)));
       const nextH = Math.max(1, Math.min(6, Math.min(gridRows - dragState.origY, dragState.origH + dy)));
       if (nextW !== dragState.curW || nextH !== dragState.curH) {
         setDragState((prev) => (prev ? { ...prev, curW: nextW, curH: nextH } : null));
@@ -352,9 +364,9 @@ export function WarehouseMapTab({
       onDemoBlocked("Depo alanlarını düzenlemek için ücretsiz hesabınızı oluşturun.");
       return;
     }
-    const nextW = Math.max(1, Math.min(GRID_COLS, patch.w ?? selectedZone.w));
+    const nextW = Math.max(1, Math.min(8, patch.w ?? selectedZone.w));
     const nextH = Math.max(1, Math.min(6, patch.h ?? selectedZone.h));
-    const nextX = Math.max(0, Math.min(GRID_COLS - nextW, patch.x ?? selectedZone.x));
+    const nextX = Math.max(0, patch.x ?? selectedZone.x);
     const nextY = Math.max(0, patch.y ?? selectedZone.y);
     onUpdateZone({ ...selectedZone, ...patch, x: nextX, y: nextY, w: nextW, h: nextH });
   };
@@ -629,9 +641,9 @@ export function WarehouseMapTab({
               )}
             </div>
 
-            {/* 2D / 3D Floor Viewport */}
+            {/* 2D / 3D Floor Viewport (Proportional Horizontal + Vertical Expansion) */}
             <div
-              className={`relative w-full rounded-2xl border border-slate-200 bg-slate-100/80 dark:bg-slate-900/90 overflow-hidden transition-all duration-300 ${
+              className={`relative w-full rounded-2xl border border-slate-200 bg-slate-100/80 dark:bg-slate-900/90 overflow-x-auto transition-all duration-300 ${
                 effectiveViewMode === "3d" ? "py-10 px-3" : "p-2.5"
               }`}
               style={{
@@ -639,7 +651,7 @@ export function WarehouseMapTab({
                   ? "linear-gradient(to right, rgba(148,163,184,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.22) 1px, transparent 1px)"
                   : "radial-gradient(circle at 1px 1px, rgba(148,163,184,0.3) 1px, transparent 0)",
                 backgroundSize: editMode
-                  ? `calc(100% / ${GRID_COLS}) calc(100% / ${gridRows})`
+                  ? `calc(100% / ${gridCols}) calc(100% / ${gridRows})`
                   : "16px 16px",
               }}
             >
@@ -650,9 +662,10 @@ export function WarehouseMapTab({
                 onPointerCancel={handlePointerUp}
                 className="relative mx-auto transition-transform duration-500 ease-out select-none"
                 style={{
-                  width: "100%",
-                  maxWidth: "480px",
-                  aspectRatio: `${GRID_COLS} / ${gridRows}`,
+                  width: gridCols > BASE_GRID_COLS ? `${Math.round((gridCols / BASE_GRID_COLS) * 100)}%` : "100%",
+                  minWidth: `${gridCols * 34}px`,
+                  maxWidth: gridCols > BASE_GRID_COLS ? `${gridCols * 44}px` : "480px",
+                  aspectRatio: `${gridCols} / ${gridRows}`,
                   touchAction: editMode ? "none" : "auto",
                   transform:
                     effectiveViewMode === "3d"
@@ -691,9 +704,9 @@ export function WarehouseMapTab({
                       }}
                       style={{
                         position: "absolute",
-                        left: `${(gx / GRID_COLS) * 100}%`,
+                        left: `${(gx / gridCols) * 100}%`,
                         top: `${(gy / gridRows) * 100}%`,
-                        width: `${(gw / GRID_COLS) * 100}%`,
+                        width: `${(gw / gridCols) * 100}%`,
                         height: `${(gh / gridRows) * 100}%`,
                         padding: "3px",
                         zIndex: isDraggingThis ? 30 : isSelected ? 20 : 10,

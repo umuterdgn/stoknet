@@ -6,7 +6,7 @@ on:
       app_url:
         description: "Canlı StokNet Web URL"
         required: false
-        default: "https://stoknet-beryl.vercel.app/app"
+        default: "https://stoknet-beryl.vercel.app/app?mobile=1"
       version_code:
         description: "Android versionCode (Play Store'da her sürümde artırın)"
         required: false
@@ -60,7 +60,7 @@ jobs:
       - name: Sync Capacitor Android project
         working-directory: mobile
         env:
-          STOKNET_APP_URL: ${{ github.event.inputs.app_url || 'https://stoknet-beryl.vercel.app/app' }}
+          STOKNET_APP_URL: ${{ github.event.inputs.app_url || 'https://stoknet-beryl.vercel.app/app?mobile=1' }}
         run: npx cap sync android
 
       - name: Decode Play Store Keystore (if configured in GitHub Secrets)

@@ -116,6 +116,7 @@ function initClientAppState() {
       activeUserId: "",
       isLoggedIn: false,
       isDemoMode: false,
+      isMobileApp: false,
       demoTenant: null as Tenant | null,
       urlTenantSlug: "",
       appOrigin: "http://localhost:3000",
@@ -125,7 +126,19 @@ function initClientAppState() {
   const appOrigin = window.location.origin;
   const params = new URLSearchParams(window.location.search);
   const slugParam = params.get("tenant") || "";
-  const isDemoMode = params.get("demo") === "1";
+
+  let isMobileApp =
+    params.get("mobile") === "1" ||
+    Boolean((window as unknown as { Capacitor?: unknown }).Capacitor);
+  try {
+    if (isMobileApp) {
+      window.localStorage.setItem("stoknet_is_mobile_app", "1");
+    } else if (window.localStorage.getItem("stoknet_is_mobile_app") === "1") {
+      isMobileApp = true;
+    }
+  } catch {}
+
+  const isDemoMode = !isMobileApp && params.get("demo") === "1";
 
   if (isDemoMode) {
     const demo = createDemoTenant();
@@ -135,6 +148,7 @@ function initClientAppState() {
       activeUserId: demo.users[0].id,
       isLoggedIn: true,
       isDemoMode: true,
+      isMobileApp: false,
       demoTenant: demo,
       urlTenantSlug: "",
       appOrigin,
@@ -169,6 +183,7 @@ function initClientAppState() {
     activeUserId,
     isLoggedIn,
     isDemoMode: false,
+    isMobileApp,
     demoTenant: null as Tenant | null,
     urlTenantSlug: slugParam,
     appOrigin,
@@ -1634,20 +1649,13 @@ export default function StokNetApp() {
   // Global Maintenance Mode Screen
   if (db.maintenanceMode) {
     return (
-      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4">
+      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4 ios-screen-enter">
         <div className="bg-white rounded-2xl border border-slate-200 shadow-lg p-6 max-w-md w-full text-center flex flex-col items-center gap-3">
           <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
             <Wrench className="w-7 h-7" />
           </div>
           <h1 className="text-xl font-bold text-slate-900">{t("maintenanceTitle")}</h1>
           <p className="text-sm text-slate-600 leading-relaxed">{t("maintenanceDesc")}</p>
-          <Link
-            href="/super-admin"
-            className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-semibold transition-all"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            {t("superAdminPanel")}
-          </Link>
         </div>
       </main>
     );
@@ -1659,6 +1667,7 @@ export default function StokNetApp() {
       <CustomerLoginScreen
         db={db}
         initialTenantSlug={urlTenantSlug}
+        isMobileApp={initialClient.isMobileApp}
         onLoginSuccess={handleLoginSuccess}
       />
     );
@@ -1668,7 +1677,7 @@ export default function StokNetApp() {
   const isExpired = isSubscriptionExpired(activeTenant.abonelikBitis);
   if (activeTenant.durum === "Askıda" || isExpired) {
     return (
-      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4">
+      <main className="min-h-dvh bg-[#eff3f7] flex items-center justify-center p-4 ios-screen-enter">
         <div className="bg-white rounded-2xl border border-red-200 shadow-lg p-6 max-w-md w-full text-center flex flex-col items-center gap-3">
           <div className="w-14 h-14 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center">
             <Lock className="w-7 h-7" />
@@ -1690,13 +1699,6 @@ export default function StokNetApp() {
             >
               {t("switchCompanyLogin")}
             </button>
-            <Link
-              href="/super-admin"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1e4b75] hover:bg-[#173c5e] text-white text-sm font-semibold"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              {t("superAdminPanel")}
-            </Link>
           </div>
         </div>
       </main>
@@ -1939,27 +1941,6 @@ export default function StokNetApp() {
                 {t("newRow")}
               </span>
             )}
-          </div>
-
-          {/* Center: QR + Super Admin Shortcut */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setQrModalOpen(true)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-xs font-semibold active:scale-95 transition-all cursor-pointer"
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              {t("qr")}
-            </button>
-
-            <Link
-              href="/super-admin"
-              title={t("superAdminPanel")}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-200 text-xs font-semibold active:scale-95 transition-all"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t("admin")}</span>
-            </Link>
           </div>
 
           {/* Right: Live Dot + Total / Today Counter */}

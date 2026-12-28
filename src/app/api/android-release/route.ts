@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 
 const GITHUB_REPO = process.env.NEXT_PUBLIC_GITHUB_REPO || "umuterdgn/stoknet";
-const RELEASES_PAGE_URL = `https://github.com/${GITHUB_REPO}/releases`;
-const DIRECT_LATEST_APK_URL = `https://github.com/${GITHUB_REPO}/releases/latest/download/StokNet-Android.apk`;
+const GITHUB_TOKEN = process.env.GITHUB_TOKEN || "";
 
 interface GitHubAsset {
+  id: number;
   name: string;
   size: number;
   browser_download_url: string;
@@ -15,19 +15,23 @@ interface GitHubRelease {
   tag_name: string;
   name: string;
   published_at: string;
-  html_url: string;
   assets: GitHubAsset[];
 }
 
 export async function GET() {
   try {
+    const headers: Record<string, string> = {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "StokNet-Web",
+    };
+    if (GITHUB_TOKEN) {
+      headers.Authorization = `Bearer ${GITHUB_TOKEN}`;
+    }
+
     const res = await fetch(
       `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
       {
-        headers: {
-          Accept: "application/vnd.github+json",
-          "User-Agent": "StokNet-Web",
-        },
+        headers,
         next: { revalidate: 300 },
       }
     );
@@ -36,12 +40,9 @@ export async function GET() {
       return NextResponse.json(
         {
           available: false,
-          repo: GITHUB_REPO,
           version: null,
-          tagName: null,
           publishedAt: null,
-          downloadUrl: DIRECT_LATEST_APK_URL,
-          releasesPageUrl: RELEASES_PAGE_URL,
+          downloadUrl: "/api/android-download",
           sizeBytes: null,
           fileName: "StokNet-Android.apk",
         },
@@ -59,19 +60,16 @@ export async function GET() {
     const versionMatch = /v(\d+\.\d+\.\d+)/i.exec(release.tag_name || release.name || "");
     const version = versionMatch ? `v${versionMatch[1]}` : release.tag_name || "v1.0.0";
 
+    // Proxy uzerinden indir: kullanici asla GitHub repo/source-code sayfasina yonlendirilmez
     return NextResponse.json(
       {
         available: Boolean(apkAsset),
-        repo: GITHUB_REPO,
         version,
         releaseName: release.name || `StokNet Android ${version}`,
-        tagName: release.tag_name,
         publishedAt: release.published_at,
-        downloadUrl: apkAsset?.browser_download_url || DIRECT_LATEST_APK_URL,
-        releasesPageUrl: release.html_url || RELEASES_PAGE_URL,
+        downloadUrl: "/api/android-download",
         sizeBytes: apkAsset?.size ?? null,
-        fileName: apkAsset?.name || "StokNet-Android.apk",
-        downloadCount: apkAsset?.download_count ?? 0,
+        fileName: "StokNet-Android.apk",
       },
       { status: 200 }
     );
@@ -79,12 +77,9 @@ export async function GET() {
     return NextResponse.json(
       {
         available: false,
-        repo: GITHUB_REPO,
         version: null,
-        tagName: null,
         publishedAt: null,
-        downloadUrl: DIRECT_LATEST_APK_URL,
-        releasesPageUrl: RELEASES_PAGE_URL,
+        downloadUrl: "/api/android-download",
         sizeBytes: null,
         fileName: "StokNet-Android.apk",
       },

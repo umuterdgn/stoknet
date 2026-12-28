@@ -1,4 +1,4 @@
-const LIVE_URL = process.env.STOKNET_APP_URL || "https://stoknet-beryl.vercel.app/app";
+const LIVE_URL = process.env.STOKNET_APP_URL || "https://stoknet-beryl.vercel.app/app?mobile=1";
 
 /** @type {import('@capacitor/cli').CapacitorConfig} */
 const config = {

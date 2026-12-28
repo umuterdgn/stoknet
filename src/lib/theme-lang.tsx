@@ -55,12 +55,12 @@ function getSystemThemeSnapshot(): ResolvedTheme {
 }
 
 function readStoredTheme(): ThemePref {
-  if (typeof window === "undefined") return "system";
+  if (typeof window === "undefined") return "light";
   try {
     const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (saved === "system" || saved === "light" || saved === "dark") return saved;
   } catch {}
-  return "system";
+  return "light";
 }
 
 function readStoredLang(): LanguagePref {
@@ -84,7 +84,7 @@ export function AppPreferencesProvider({ children }: { children: React.ReactNode
   );
 
   // Use deterministic SSR defaults before hydration to avoid mismatches
-  const themePref: ThemePref = hydrated ? themePrefState : "system";
+  const themePref: ThemePref = hydrated ? themePrefState : "light";
   const langPref: LanguagePref = hydrated ? langPrefState : "auto";
 
   const resolvedTheme: ResolvedTheme =
