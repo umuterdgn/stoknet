@@ -21,6 +21,9 @@ on:
       - "mobile/**"
       - ".github/workflows/android-build.yml"
 
+permissions:
+  contents: write
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
@@ -61,6 +64,7 @@ jobs:
         run: |
           echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > "${{ runner.temp }}/stoknet-release.jks"
           echo "keystore_path=${{ runner.temp }}/stoknet-release.jks" >> "$GITHUB_OUTPUT"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Make Gradle wrapper executable
         working-directory: mobile/android
@@ -84,6 +88,27 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleRelease bundleRelease
 
+      - name: Prepare Website Download APK
+        id: prep_apk
+        env:
+          VER_NAME: ${{ github.event.inputs.version_name || '1.0.0' }}
+          VER_CODE: ${{ github.event.inputs.version_code || github.run_number }}
+          IS_SIGNED: ${{ steps.keystore.outputs.signed || 'false' }}
+        run: |
+          mkdir -p release-assets
+          if [ "$IS_SIGNED" = "true" ] && [ -f mobile/android/app/build/outputs/apk/release/app-release.apk ]; then
+            SRC="mobile/android/app/build/outputs/apk/release/app-release.apk"
+            BUILD_TYPE="İmzalı Release APK"
+          else
+            SRC="mobile/android/app/build/outputs/apk/debug/app-debug.apk"
+            BUILD_TYPE="Kurulabilir APK (Keystore bekleniyor)"
+          fi
+          cp "$SRC" "release-assets/StokNet-Android.apk"
+          cp "$SRC" "release-assets/StokNet-v${VER_NAME}-b${VER_CODE}.apk"
+          echo "tag=android-v${VER_NAME}-b${VER_CODE}" >> "$GITHUB_OUTPUT"
+          echo "title=StokNet Android v${VER_NAME} (Build ${VER_CODE})" >> "$GITHUB_OUTPUT"
+          echo "build_type=${BUILD_TYPE}" >> "$GITHUB_OUTPUT"
+
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -104,3 +129,18 @@ jobs:
           name: StokNet-PlayStore-AAB
           path: mobile/android/app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
+
+      - name: Publish Latest APK to GitHub Releases (Auto-synced to StokNet Homepage)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.prep_apk.outputs.tag }}
+          name: ${{ steps.prep_apk.outputs.title }}
+          make_latest: true
+          body: |
+            ## StokNet Android Uygulaması (${{ steps.prep_apk.outputs.build_type }})
+            - **Sürüm:** `v${{ github.event.inputs.version_name || '1.0.0' }}` (Build `${{ github.event.inputs.version_code || github.run_number }}`)
+            - **Bağlı Canlı Sistem:** `${{ github.event.inputs.app_url || 'https://stoknet-beryl.vercel.app/app' }}`
+            - Bu APK otomatik olarak **StokNet Web Ana Sayfası** indirme alanında yayınlanır.
+          files: |
+            release-assets/StokNet-Android.apk
+            release-assets/StokNet-v*.apk

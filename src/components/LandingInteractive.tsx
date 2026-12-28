@@ -31,6 +31,7 @@ import { FAQ_ITEMS } from "@/lib/landing-data";
 import { BLOG_POSTS } from "@/lib/blog-data";
 import { NEWSLETTER_ISSUES } from "@/lib/newsletter-data";
 import { NewsletterSubscribeBox } from "@/components/NewsletterSubscribeBox";
+import { AndroidDownloadSection } from "@/components/AndroidDownloadSection";
 
 interface ScreenTourItem {
   id: string;
@@ -273,6 +274,9 @@ export function LandingInteractive() {
 
           {/* Desktop Nav Links */}
           <nav className="hidden md:flex items-center gap-5 text-sm font-semibold text-slate-600">
+            <a href="#android-indir" className="hover:text-[#1e4b75] transition-colors">
+              {isEn ? "Android APK" : "Android İndir"}
+            </a>
             <a href="#ekranlar" className="hover:text-[#1e4b75] transition-colors">
               {isEn ? "Screens" : "Ekranlar"}
             </a>
@@ -394,6 +398,13 @@ export function LandingInteractive() {
               >
                 <Camera className="w-4 h-4 text-[#1e4b75]" />
                 {isEn ? "See Real Screens" : "Kullanım Ekranlarını Gör"}
+              </a>
+
+              <a
+                href="#android-indir"
+                className="h-13 px-5 rounded-2xl border border-emerald-600/35 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold text-sm sm:text-base inline-flex items-center gap-2 transition-all"
+              >
+                {isEn ? "Android APK" : "Android APK İndir"}
               </a>
             </div>
 
@@ -1241,6 +1252,11 @@ export function LandingInteractive() {
           </div>
         </div>
       </section>
+
+      {/* =====================================================================
+          ANDROID APK AUTO-UPDATING DOWNLOAD SECTION (GitHub Releases)
+          ===================================================================== */}
+      <AndroidDownloadSection isEn={isEn} />
 
       {/* =====================================================================
           FOOTER
