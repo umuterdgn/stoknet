@@ -16,6 +16,7 @@ import type { ExcelExportResult } from "@/lib/barcode-utils";
 interface CapacitorWindow extends Window {
   Capacitor?: {
     isNativePlatform?: () => boolean;
+    isPluginAvailable?: (name: string) => boolean;
     Plugins?: {
       Filesystem?: {
         writeFile: (opts: {
@@ -78,16 +79,17 @@ export function ExcelExportModal({
 
   if (!open || !exportData) return null;
 
-  const getCapPlugins = () => {
+  const getCap = () => {
     if (typeof window === "undefined") return null;
-    return (window as CapacitorWindow).Capacitor?.Plugins || null;
+    return (window as CapacitorWindow).Capacitor || null;
   };
 
   const writeNativeFile = async (): Promise<string | null> => {
-    const plugins = getCapPlugins();
-    if (!plugins?.Filesystem) return null;
+    const cap = getCap();
+    const fsPlugin = cap?.Plugins?.Filesystem;
+    if (!fsPlugin) return null;
     const base64 = await blobToBase64(exportData.blob);
-    const saved = await plugins.Filesystem.writeFile({
+    const saved = await fsPlugin.writeFile({
       path: exportData.fileName,
       data: base64,
       directory: "CACHE",
@@ -111,11 +113,14 @@ export function ExcelExportModal({
     setBusyAction("open");
     setStatusMsg(null);
     try {
-      const plugins = getCapPlugins();
-      if (plugins?.Filesystem && plugins?.FileOpener) {
+      const cap = getCap();
+      const hasFs = Boolean(cap?.isPluginAvailable?.("Filesystem") && cap?.Plugins?.Filesystem);
+      const hasOpener = Boolean(cap?.isPluginAvailable?.("FileOpener") && cap?.Plugins?.FileOpener);
+
+      if (hasFs && hasOpener && cap?.Plugins?.FileOpener) {
         const uri = await writeNativeFile();
         if (uri) {
-          await plugins.FileOpener.open({
+          await cap.Plugins.FileOpener.open({
             filePath: uri,
             contentType: XLSX_MIME,
             openWithDefault: true,
@@ -129,7 +134,7 @@ export function ExcelExportModal({
       triggerWebDownload();
       setShowPreview(true);
       setStatusMsg(
-        "Dosya indirildi ve aşağıda açıldı. Telefondaki Excel uygulamasında direkt açmak için güncel APK'yı kurun."
+        "Dosya İndirilenler klasörüne indirildi ve aşağıda açıldı. Telefondaki Excel uygulamasında direkt açmak için güncel APK sürümünü kurun."
       );
     } catch {
       triggerWebDownload();
@@ -142,63 +147,53 @@ export function ExcelExportModal({
     }
   };
 
-  /** Paylaş (Android Native Share -> Web Share -> WhatsApp Fallback) */
+  /** Paylaş — SADECE gerçek .xlsx dosyası paylaşır (asla düz yazı WhatsApp'a atmaz) */
   const handleShare = async () => {
     setBusyAction("share");
     setStatusMsg(null);
     try {
-      const plugins = getCapPlugins();
-      // 1) Android Native Capacitor Share (WhatsApp, Mail, Drive, Telegram vb. gerçek .xlsx dosyası)
-      if (plugins?.Filesystem && plugins?.Share) {
+      const cap = getCap();
+      const hasFs = Boolean(cap?.isPluginAvailable?.("Filesystem") && cap?.Plugins?.Filesystem);
+      const hasShare = Boolean(cap?.isPluginAvailable?.("Share") && cap?.Plugins?.Share);
+
+      // 1) Android Native Capacitor Share — gerçek .xlsx dosyası ekiyle sistem paylaşım menüsü
+      if (hasFs && hasShare && cap?.Plugins?.Share) {
         const uri = await writeNativeFile();
         if (uri) {
-          await plugins.Share.share({
-            title: "StokNet Excel Listesi",
-            text: `${exportData.fileName} (${exportData.count} ürün)`,
+          await cap.Plugins.Share.share({
+            title: exportData.fileName,
             files: [uri],
-            dialogTitle: "Excel Dosyasını Paylaş",
+            dialogTitle: "Excel Dosyasını Paylaş (.xlsx)",
           });
-          setStatusMsg("Paylaşım ekranı açıldı.");
+          setStatusMsg("Dosya paylaşım ekranı açıldı.");
           return;
         }
       }
 
-      // 2) Modern Web Share API (Chrome / Safari)
+      // 2) Modern Web Share API — gerçek .xlsx dosyası ekiyle paylaşım
       const nav = navigator as Navigator & {
         canShare?: (data: ShareData) => boolean;
       };
-      if (nav.share && (!nav.canShare || nav.canShare({ files: [exportData.file] }))) {
+      if (nav.share && nav.canShare?.({ files: [exportData.file] })) {
         await nav.share({
-          title: "StokNet Excel Listesi",
-          text: `${exportData.fileName} (${exportData.count} ürün)`,
+          title: exportData.fileName,
           files: [exportData.file],
         });
-        setStatusMsg("Paylaşım ekranı açıldı.");
+        setStatusMsg("Dosya paylaşım ekranı açıldı.");
         return;
       }
 
-      // 3) Evrensel fallback: Dosyayı indir + WhatsApp'ta özet paylaşım aç
+      // 3) Doğrudan dosya paylaşımı desteklenmeyen eski APK / masaüstü: dosyayı indir ve net yönlendir
       triggerWebDownload();
-      const summaryLines = exportData.rows
-        .slice(0, 15)
-        .map(
-          (r) =>
-            `• ${r["Marka"]} ${r["Ürün Adı"]} (${r["Stok"]} adet)${
-              r["Konum (Reyon/Raf)"] ? ` [${r["Konum (Reyon/Raf)"]}]` : ""
-            }`
-        )
-        .join("\n");
-      const waText = encodeURIComponent(
-        `StokNet Stok Listesi (${exportData.count} ürün)\n${summaryLines}`
-      );
-      window.open(`https://wa.me/?text=${waText}`, "_blank", "noopener,noreferrer");
       setStatusMsg(
-        "Excel indirildi ve WhatsApp paylaşım ekranı açıldı. Doğrudan .xlsx dosyası paylaşmak için güncel Android sürümünü yükleyin."
+        "Excel dosyası (.xlsx) İndirilenler klasörüne kaydedildi. WhatsApp'tan göndermek için güncel StokNet APK'sını kurabilir veya WhatsApp'ta Ataç (Belge) seçeneğinden bu dosyayı seçebilirsiniz."
       );
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       triggerWebDownload();
-      setStatusMsg("Dosya İndirilenler klasörüne kaydedildi.");
+      setStatusMsg(
+        "Excel dosyası (.xlsx) İndirilenler klasörüne kaydedildi."
+      );
     } finally {
       setBusyAction(null);
     }
@@ -241,7 +236,8 @@ export function ExcelExportModal({
               <br />
               Telefonunuzda <strong>Dosyalarım → İndirilenler (Downloads)</strong> klasörüne
               kaydedildi. Aşağıdan <strong>İncele / Aç</strong> ile dosyayı doğrudan açabilir
-              veya <strong>Paylaş</strong> ile WhatsApp/Mail&apos;den gönderebilirsiniz.
+              veya <strong>Dosyayı Paylaş</strong> ile `.xlsx` dosyasını WhatsApp/Mail&apos;den
+              gönderebilirsiniz.
             </div>
           </div>
 
@@ -272,7 +268,7 @@ export function ExcelExportModal({
               ) : (
                 <Share2 className="w-4 h-4" />
               )}
-              Paylaş
+              Dosyayı Paylaş
             </button>
 
             <button
@@ -290,7 +286,7 @@ export function ExcelExportModal({
           </div>
 
           {statusMsg && (
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800">
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800 leading-relaxed">
               {statusMsg}
             </div>
           )}
