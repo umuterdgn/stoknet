@@ -8,9 +8,56 @@ import {
   FolderOpen,
   X,
   FileSpreadsheet,
-  Download,
+  ExternalLink,
+  Loader2,
 } from "lucide-react";
 import type { ExcelExportResult } from "@/lib/barcode-utils";
+
+interface CapacitorWindow extends Window {
+  Capacitor?: {
+    isNativePlatform?: () => boolean;
+    Plugins?: {
+      Filesystem?: {
+        writeFile: (opts: {
+          path: string;
+          data: string;
+          directory: string;
+        }) => Promise<{ uri: string }>;
+      };
+      Share?: {
+        share: (opts: {
+          title?: string;
+          text?: string;
+          files?: string[];
+          dialogTitle?: string;
+        }) => Promise<unknown>;
+      };
+      FileOpener?: {
+        open: (opts: {
+          filePath: string;
+          contentType?: string;
+          openWithDefault?: boolean;
+        }) => Promise<void>;
+      };
+    };
+  };
+}
+
+const XLSX_MIME =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = typeof reader.result === "string" ? reader.result : "";
+      const commaIdx = res.indexOf(",");
+      resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
+    };
+    reader.onerror = () => reject(new Error("Dosya okunamadı"));
+    reader.readAsDataURL(blob);
+  });
+}
 
 interface ExcelExportModalProps {
   open: boolean;
@@ -26,11 +73,29 @@ export function ExcelExportModal({
   onClose,
 }: ExcelExportModalProps) {
   const [showPreview, setShowPreview] = useState(initialReviewOpen);
+  const [busyAction, setBusyAction] = useState<"open" | "share" | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   if (!open || !exportData) return null;
 
-  const handleOpenOrDownload = () => {
+  const getCapPlugins = () => {
+    if (typeof window === "undefined") return null;
+    return (window as CapacitorWindow).Capacitor?.Plugins || null;
+  };
+
+  const writeNativeFile = async (): Promise<string | null> => {
+    const plugins = getCapPlugins();
+    if (!plugins?.Filesystem) return null;
+    const base64 = await blobToBase64(exportData.blob);
+    const saved = await plugins.Filesystem.writeFile({
+      path: exportData.fileName,
+      data: base64,
+      directory: "CACHE",
+    });
+    return saved?.uri || null;
+  };
+
+  const triggerWebDownload = () => {
     const url = URL.createObjectURL(exportData.blob);
     const a = document.createElement("a");
     a.href = url;
@@ -39,12 +104,66 @@ export function ExcelExportModal({
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    setStatusMsg("Dosya tekrar indirildi (Telefon > Dosyalarım > İndirilenler).");
   };
 
-  const handleShare = async () => {
+  /** İncele / Dosyayı Direkt Aç */
+  const handleOpenFile = async () => {
+    setBusyAction("open");
     setStatusMsg(null);
     try {
+      const plugins = getCapPlugins();
+      if (plugins?.Filesystem && plugins?.FileOpener) {
+        const uri = await writeNativeFile();
+        if (uri) {
+          await plugins.FileOpener.open({
+            filePath: uri,
+            contentType: XLSX_MIME,
+            openWithDefault: true,
+          });
+          setStatusMsg("Excel dosyası telefonunuzdaki varsayılan uygulamada açıldı.");
+          return;
+        }
+      }
+
+      // Web veya eski APK fallback: dosyayı indir + ekranda tabloyu anında aç
+      triggerWebDownload();
+      setShowPreview(true);
+      setStatusMsg(
+        "Dosya indirildi ve aşağıda açıldı. Telefondaki Excel uygulamasında direkt açmak için güncel APK'yı kurun."
+      );
+    } catch {
+      triggerWebDownload();
+      setShowPreview(true);
+      setStatusMsg(
+        "Telefonunuzda Excel/E-Tablolar uygulaması yüklü değilse aşağıdan tabloyu inceleyebilirsiniz."
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  /** Paylaş (Android Native Share -> Web Share -> WhatsApp Fallback) */
+  const handleShare = async () => {
+    setBusyAction("share");
+    setStatusMsg(null);
+    try {
+      const plugins = getCapPlugins();
+      // 1) Android Native Capacitor Share (WhatsApp, Mail, Drive, Telegram vb. gerçek .xlsx dosyası)
+      if (plugins?.Filesystem && plugins?.Share) {
+        const uri = await writeNativeFile();
+        if (uri) {
+          await plugins.Share.share({
+            title: "StokNet Excel Listesi",
+            text: `${exportData.fileName} (${exportData.count} ürün)`,
+            files: [uri],
+            dialogTitle: "Excel Dosyasını Paylaş",
+          });
+          setStatusMsg("Paylaşım ekranı açıldı.");
+          return;
+        }
+      }
+
+      // 2) Modern Web Share API (Chrome / Safari)
       const nav = navigator as Navigator & {
         canShare?: (data: ShareData) => boolean;
       };
@@ -57,13 +176,31 @@ export function ExcelExportModal({
         setStatusMsg("Paylaşım ekranı açıldı.");
         return;
       }
-      handleOpenOrDownload();
+
+      // 3) Evrensel fallback: Dosyayı indir + WhatsApp'ta özet paylaşım aç
+      triggerWebDownload();
+      const summaryLines = exportData.rows
+        .slice(0, 15)
+        .map(
+          (r) =>
+            `• ${r["Marka"]} ${r["Ürün Adı"]} (${r["Stok"]} adet)${
+              r["Konum (Reyon/Raf)"] ? ` [${r["Konum (Reyon/Raf)"]}]` : ""
+            }`
+        )
+        .join("\n");
+      const waText = encodeURIComponent(
+        `StokNet Stok Listesi (${exportData.count} ürün)\n${summaryLines}`
+      );
+      window.open(`https://wa.me/?text=${waText}`, "_blank", "noopener,noreferrer");
       setStatusMsg(
-        "Bu tarayıcı doğrudan dosya paylaşımını desteklemiyor; dosya tekrar indirildi."
+        "Excel indirildi ve WhatsApp paylaşım ekranı açıldı. Doğrudan .xlsx dosyası paylaşmak için güncel Android sürümünü yükleyin."
       );
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
-      handleOpenOrDownload();
+      triggerWebDownload();
+      setStatusMsg("Dosya İndirilenler klasörüne kaydedildi.");
+    } finally {
+      setBusyAction(null);
     }
   };
 
@@ -103,8 +240,8 @@ export function ExcelExportModal({
               <strong className="text-slate-900">Nereye kaydedildi?</strong>
               <br />
               Telefonunuzda <strong>Dosyalarım → İndirilenler (Downloads)</strong> klasörüne
-              kaydedildi. Dilerseniz aşağıdaki tuşlardan hemen WhatsApp ile paylaşabilir veya
-              ekranda inceleyebilirsiniz.
+              kaydedildi. Aşağıdan <strong>İncele / Aç</strong> ile dosyayı doğrudan açabilir
+              veya <strong>Paylaş</strong> ile WhatsApp/Mail&apos;den gönderebilirsiniz.
             </div>
           </div>
 
@@ -112,10 +249,29 @@ export function ExcelExportModal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <button
               type="button"
-              onClick={handleShare}
-              className="h-12 px-4 rounded-2xl bg-[#16a34a] hover:bg-[#15803d] text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+              disabled={busyAction !== null}
+              onClick={() => void handleOpenFile()}
+              className="h-12 px-4 rounded-2xl bg-[#1e4b75] hover:bg-[#173c5e] text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-60"
             >
-              <Share2 className="w-4 h-4" />
+              {busyAction === "open" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ExternalLink className="w-4 h-4" />
+              )}
+              İncele / Aç
+            </button>
+
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleShare()}
+              className="h-12 px-4 rounded-2xl bg-[#16a34a] hover:bg-[#15803d] text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-60"
+            >
+              {busyAction === "share" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Share2 className="w-4 h-4" />
+              )}
               Paylaş
             </button>
 
@@ -124,21 +280,12 @@ export function ExcelExportModal({
               onClick={() => setShowPreview((v) => !v)}
               className={`h-12 px-4 rounded-2xl font-extrabold text-sm inline-flex items-center justify-center gap-2 border cursor-pointer ${
                 showPreview
-                  ? "bg-[#1e4b75] border-[#1e4b75] text-white"
-                  : "bg-[#eef5fc] border-[#1e4b75]/30 text-[#1e4b75] hover:bg-[#e1effb]"
+                  ? "bg-slate-800 border-slate-800 text-white"
+                  : "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
               }`}
             >
               <Eye className="w-4 h-4" />
-              {showPreview ? "Önizlemeyi Gizle" : "İncele"}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenOrDownload}
-              className="h-12 px-4 rounded-2xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-extrabold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Download className="w-4 h-4 text-[#1e4b75]" />
-              Aç / İndir
+              {showPreview ? "Tabloyu Gizle" : "Tablo Önizle"}
             </button>
           </div>
 
