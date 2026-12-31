@@ -165,11 +165,23 @@ export function compressImage(
   });
 }
 
+export interface ExcelExportResult {
+  fileName: string;
+  blob: Blob;
+  file: File;
+  rows: Array<Record<string, string | number>>;
+  count: number;
+  createdAt: string;
+}
+
 /**
- * Generates and downloads a real Excel (.xlsx) workbook of inventory records.
+ * Builds an Excel (.xlsx) workbook in memory and returns Blob + File + preview rows.
  */
-export function exportToExcel(records: ProductRecord[], fileName = "urunler.xlsx"): void {
-  const rows = records.map((r) => ({
+export function buildExcelExport(
+  records: ProductRecord[],
+  fileName = "urunler.xlsx"
+): ExcelExportResult {
+  const rows: Array<Record<string, string | number>> = records.map((r) => ({
     "Satır No": r.id,
     Barkod: r.barkod,
     "Barkod Tipi": r.barkodTipi === "sistem" ? "Sistem" : "Okunan",
@@ -208,7 +220,38 @@ export function exportToExcel(records: ProductRecord[], fileName = "urunler.xlsx
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "Ürünler");
-  XLSX.writeFile(workbook, fileName);
+  const arrayBuf = XLSX.write(workbook, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
+  const mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const blob = new Blob([arrayBuf], { type: mime });
+  const file = new File([blob], fileName, { type: mime });
+
+  return {
+    fileName,
+    blob,
+    file,
+    rows,
+    count: records.length,
+    createdAt: formatTime(),
+  };
+}
+
+/**
+ * Generates and downloads a real Excel (.xlsx) workbook of inventory records.
+ */
+export function exportToExcel(
+  records: ProductRecord[],
+  fileName = "urunler.xlsx"
+): ExcelExportResult {
+  const result = buildExcelExport(records, fileName);
+  const url = URL.createObjectURL(result.blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return result;
 }
 
 /**

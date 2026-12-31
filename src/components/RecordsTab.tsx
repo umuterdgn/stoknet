@@ -13,6 +13,8 @@ import {
   Minus,
   ScanBarcode,
   X,
+  Eye,
+  FileSpreadsheet,
 } from "lucide-react";
 import { formatLocationLabel, type ProductRecord } from "@/types/inventory";
 import { formatPrice } from "@/lib/barcode-utils";
@@ -30,6 +32,8 @@ interface RecordsTabProps {
   onDeleteRecord: (record: ProductRecord) => void;
   onLocateProduct?: (record: ProductRecord) => void;
   onQuickAdjustStock?: (record: ProductRecord, delta: number, note?: string) => void;
+  lastExcelSummary?: { fileName: string; count: number; createdAt: string } | null;
+  onReviewLastExport?: () => void;
 }
 
 export function RecordsTab({
@@ -43,6 +47,8 @@ export function RecordsTab({
   onDeleteRecord,
   onLocateProduct,
   onQuickAdjustStock,
+  lastExcelSummary = null,
+  onReviewLastExport,
 }: RecordsTabProps) {
   const { t } = useAppPreferences();
   const [query, setQuery] = useState("");
@@ -154,6 +160,26 @@ export function RecordsTab({
             {t("labelPdf")}
           </button>
         </div>
+
+        {/* Son İndirme → Gözden Geçir Çubuğu */}
+        {lastExcelSummary && onReviewLastExport && (
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 text-xs text-emerald-900">
+              <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span className="truncate font-semibold">
+                Son İndirme: <strong>{lastExcelSummary.fileName}</strong> ({lastExcelSummary.count} ürün · {lastExcelSummary.createdAt})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onReviewLastExport}
+              className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              Gözden Geçir
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Empty State */}

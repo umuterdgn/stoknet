@@ -34,6 +34,7 @@ import {
   MapPin,
   Mic,
   ScanBarcode,
+  HelpCircle,
 } from "lucide-react";
 
 import {
@@ -75,6 +76,7 @@ import {
   getTodayPrefix,
   importFromExcel,
   parsePrice,
+  type ExcelExportResult,
 } from "@/lib/barcode-utils";
 import { scanBarcodeLocally, scanLabelLocally } from "@/lib/local-ocr";
 import { parseLabelTextWithAi, processImage, readBarcodeFromImage } from "@/actions/process-image";
@@ -93,6 +95,8 @@ import { QrCodeModal } from "@/components/QrCodeModal";
 import { LabelPrintModal } from "@/components/LabelPrintModal";
 import { StockAutoCountModal } from "@/components/StockAutoCountModal";
 import { CustomerLoginScreen } from "@/components/CustomerLoginScreen";
+import { ExcelExportModal } from "@/components/ExcelExportModal";
+import { QuickGuideModal } from "@/components/QuickGuideModal";
 
 type ActiveTab = "giris" | "harita" | "kayitlar" | "sistem";
 type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
@@ -213,6 +217,11 @@ export default function StokNetApp() {
   // UI & async states
   const [isOcrLoading, setIsOcrLoading] = useState(false);
   const [ocrMessage, setOcrMessage] = useState<string | null>(null);
+  const [lastExcelExport, setLastExcelExport] = useState<ExcelExportResult | null>(null);
+  const [excelModalOpen, setExcelModalOpen] = useState(false);
+  const [excelModalReviewInitial, setExcelModalReviewInitial] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [editConfirmOpen, setEditConfirmOpen] = useState(false);
   const [ocrProgress, setOcrProgress] = useState<number>(0);
   const [ocrPreviewImage, setOcrPreviewImage] = useState<string | null>(null);
   const [isSavingRecord, setIsSavingRecord] = useState(false);
@@ -1339,13 +1348,14 @@ export default function StokNetApp() {
   };
 
   const handleCancelEdit = () => {
+    setEditConfirmOpen(false);
     setDraft(EMPTY_DRAFT);
     setDetectedPackSize(null);
     setStep(1);
-    showToast("Düzenleme iptal edildi.", "info");
+    showToast("Değişiklik yapılmadan çıkıldı.", "info");
   };
 
-  // Excel export handler (checks demo mode & tenant feature flag)
+  // Excel export handler (checks demo mode & tenant feature flag + opens Share/Inspect/Open popup)
   const handleExportExcel = (list?: ProductRecord[]) => {
     if (requireRegisteredAccount("Excel (.xlsx) olarak dışa aktarmak için ücretsiz hesabınızı oluşturun.")) {
       return;
@@ -1360,12 +1370,21 @@ export default function StokNetApp() {
       showToast("Excel için dışa aktarılacak kayıt yok.", "info");
       return;
     }
-    exportToExcel(target, `${activeTenant.slug}-urunler.xlsx`);
+    const exported = exportToExcel(target, `${activeTenant.slug}-urunler.xlsx`);
+    setLastExcelExport(exported);
+    setExcelModalReviewInitial(false);
+    setExcelModalOpen(true);
     mutateTenant((t) => ({
       ...t,
       settings: { ...t.settings, sonExcelGuncelleme: formatTime() },
     }));
-    showToast(`Excel indirildi (${target.length} kayıt).`, "success");
+    showToast(`Excel hazır (${target.length} kayıt).`, "success");
+  };
+
+  const handleReviewLastExport = () => {
+    if (!lastExcelExport) return;
+    setExcelModalReviewInitial(true);
+    setExcelModalOpen(true);
   };
 
   // Excel import handler: imports rows directly into the company's isolated DB
@@ -1810,6 +1829,72 @@ export default function StokNetApp() {
       {/* QR Modal */}
       <QrCodeModal open={qrModalOpen} url={tenantQrUrl} onClose={() => setQrModalOpen(false)} />
 
+      {/* Excel Export Share / Inspect / Open Modal */}
+      <ExcelExportModal
+        key={excelModalOpen ? `${lastExcelExport?.createdAt}-${excelModalReviewInitial}` : "closed"}
+        open={excelModalOpen}
+        exportData={lastExcelExport}
+        initialReviewOpen={excelModalReviewInitial}
+        onClose={() => setExcelModalOpen(false)}
+      />
+
+      {/* Elder-Friendly Step-by-Step Guide Modal */}
+      <QuickGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+
+      {/* Edit Confirmation Modal (Yanlışlıkla düzenleme koruması) */}
+      {editConfirmOpen && draft.editingId !== null && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-4 no-print">
+          <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden ios-modal-enter">
+            <div className="bg-amber-500 text-slate-950 px-5 py-4 flex items-center gap-2.5">
+              <Pencil className="w-5 h-5 shrink-0" />
+              <div>
+                <h3 className="font-extrabold text-base leading-tight">
+                  Değişiklikleri Onayla
+                </h3>
+                <p className="text-xs font-semibold opacity-85">
+                  Satır #{draft.editingId} düzenleniyor
+                </p>
+              </div>
+            </div>
+            <div className="p-5 flex flex-col gap-3">
+              <p className="text-sm text-slate-700 leading-relaxed">
+                <strong>
+                  {[draft.marka, draft.urunAdi].filter(Boolean).join(" ") || `#${draft.editingId}`}
+                </strong>{" "}
+                kaydında yaptığınız değişiklikleri kaydetmek istiyor musunuz? Yanlışlıkla
+                bastıysanız değiştirmeden çıkabilirsiniz.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditConfirmOpen(false);
+                  void handleSaveRecord();
+                }}
+                className="w-full h-12 rounded-2xl bg-[#16a34a] hover:bg-[#15803d] text-white font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+              >
+                <Check className="w-4 h-4" />
+                Evet, Değişiklikleri Onayla
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelEdit}
+                className="w-full h-12 rounded-2xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                Değiştirmeden Çık
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditConfirmOpen(false)}
+                className="w-full h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Düzenlemeye Devam Et
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Label Print Modal */}
       <LabelPrintModal records={printRecords} onClose={() => setPrintRecords([])} />
 
@@ -1963,7 +2048,16 @@ export default function StokNetApp() {
           </span>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 max-w-[58%]">
+        <div className="inline-flex items-center gap-1.5 max-w-[65%]">
+          <button
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            title="Nasıl Kullanılır?"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-extrabold shadow-2xs cursor-pointer shrink-0"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-amber-600" />
+            <span>Rehber</span>
+          </button>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700 text-xs font-semibold shadow-2xs truncate">
             <Building2 className="w-3.5 h-3.5 text-[#1e4b75] shrink-0" />
             <span className="truncate">{activeTenant.ad}</span>
@@ -2013,6 +2107,39 @@ export default function StokNetApp() {
                 );
               })}
             </nav>
+
+            {/* Düzenleme Modu Koruma Çubuğu (Tüm adımlarda görünür — yanlışlıkla tıklama koruması) */}
+            {draft.editingId !== null && (
+              <div className="mb-3 rounded-2xl bg-[#fef7e0] border-2 border-amber-400 p-3 flex flex-col gap-2 shadow-xs ios-screen-enter">
+                <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-extrabold text-amber-950">
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <Pencil className="w-4 h-4 text-amber-700 shrink-0" />
+                    Düzenleme Modu: Satır #{draft.editingId}
+                  </span>
+                  <span className="text-[11px] font-semibold text-amber-800 shrink-0">
+                    Kayıt korunuyor
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCancelEdit}
+                    className="h-10 px-3 rounded-xl bg-white hover:bg-red-50 border border-red-300 text-red-700 text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Değiştirmeden Çık
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditConfirmOpen(true)}
+                    className="h-10 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    Değişiklikleri Onayla
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* STEP 1: BARKOD */}
             {step === 1 && (
@@ -2804,6 +2931,16 @@ export default function StokNetApp() {
             onDeleteRecord={handleDeleteRecord}
             onLocateProduct={handleLocateProduct}
             onQuickAdjustStock={handleQuickAdjustStock}
+            lastExcelSummary={
+              lastExcelExport
+                ? {
+                    fileName: lastExcelExport.fileName,
+                    count: lastExcelExport.count,
+                    createdAt: lastExcelExport.createdAt,
+                  }
+                : null
+            }
+            onReviewLastExport={handleReviewLastExport}
           />
         )}
 
@@ -2881,7 +3018,13 @@ export default function StokNetApp() {
             ) : (
               <button
                 type="button"
-                onClick={handleSaveRecord}
+                onClick={() => {
+                  if (draft.editingId !== null) {
+                    setEditConfirmOpen(true);
+                  } else {
+                    void handleSaveRecord();
+                  }
+                }}
                 disabled={isSavingRecord}
                 className="flex-1 h-12 rounded-xl bg-[#1f8f45] hover:bg-[#187638] text-white text-sm font-bold inline-flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer shadow-xs disabled:opacity-60"
               >
