@@ -35,6 +35,7 @@ import {
   Mic,
   ScanBarcode,
   HelpCircle,
+  Crown,
 } from "lucide-react";
 
 import {
@@ -97,6 +98,7 @@ import { StockAutoCountModal } from "@/components/StockAutoCountModal";
 import { CustomerLoginScreen } from "@/components/CustomerLoginScreen";
 import { ExcelExportModal } from "@/components/ExcelExportModal";
 import { QuickGuideModal } from "@/components/QuickGuideModal";
+import { UpgradeAccountModal } from "@/components/UpgradeAccountModal";
 
 type ActiveTab = "giris" | "harita" | "kayitlar" | "sistem";
 type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
@@ -222,6 +224,7 @@ export default function StokNetApp() {
   const [excelModalReviewInitial, setExcelModalReviewInitial] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [editConfirmOpen, setEditConfirmOpen] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [ocrProgress, setOcrProgress] = useState<number>(0);
   const [ocrPreviewImage, setOcrPreviewImage] = useState<string | null>(null);
   const [isSavingRecord, setIsSavingRecord] = useState(false);
@@ -1841,6 +1844,19 @@ export default function StokNetApp() {
       {/* Elder-Friendly Step-by-Step Guide Modal */}
       <QuickGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
 
+      {/* Hesabı Yükselt Modal (Doğrudan ergnumut21@gmail.com'a mail gönderir) */}
+      <UpgradeAccountModal
+        key={upgradeOpen ? "open" : "closed"}
+        open={upgradeOpen}
+        tenantName={activeTenant.ad}
+        tenantSlug={activeTenant.slug}
+        userName={activeUser.ad}
+        currentPlan={activeTenant.plan}
+        defaultContact={activeTenant.telefon || activeTenant.eposta || ""}
+        recordCount={records.length}
+        onClose={() => setUpgradeOpen(false)}
+      />
+
       {/* Edit Confirmation Modal (Yanlışlıkla düzenleme koruması) */}
       {editConfirmOpen && draft.editingId !== null && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-4 no-print">
@@ -2048,7 +2064,18 @@ export default function StokNetApp() {
           </span>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 max-w-[65%]">
+        <div className="inline-flex items-center gap-1.5 max-w-[70%]">
+          {!isDemoMode && (
+            <button
+              type="button"
+              onClick={() => setUpgradeOpen(true)}
+              title="Hesabı Yükselt"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white text-xs font-extrabold shadow-xs cursor-pointer shrink-0"
+            >
+              <Crown className="w-3.5 h-3.5" />
+              <span>Yükselt</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setGuideOpen(true)}
